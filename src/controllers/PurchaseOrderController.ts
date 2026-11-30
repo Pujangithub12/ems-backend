@@ -3,7 +3,7 @@ import { prisma } from "../config/prisma";
 import { AuthRequest } from "../middlewares/auth";
 import { UserRole } from "../types/enums";
 import { roleHasPermission } from "../utils/permissionService";
-import { accessLevelFor, canDeletePurchaseOrders, canViewPurchaseOrders, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
+import { accessLevelFor, canDeleteRecords, canViewPurchaseOrders, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
 import {
   CreatePurchaseOrderDto,
   UpdatePurchaseOrderDto,
@@ -132,7 +132,7 @@ export class PurchaseOrderController {
         // stops unbounded growth from degrading the page further as PO history accumulates.
         take: 500,
       });
-      const canDelete = await canDeletePurchaseOrders(req);
+      const canDelete = await canDeleteRecords("purchaseOrder", req);
       const rows = await withMyAccess("purchaseOrder", purchaseOrders, req);
       return res.status(200).json({ purchaseOrders: rows.map((po) => ({ ...po, canDelete })) });
     } catch (error) {
@@ -600,7 +600,7 @@ export class PurchaseOrderController {
    * Purchase Orders page. Stock already added to Inventory by an accepted goods receipt is not reversed. */
   static deletePurchaseOrder = async (req: AuthRequest, res: Response) => {
     try {
-      if (!(await canDeletePurchaseOrders(req))) {
+      if (!(await canDeleteRecords("purchaseOrder", req))) {
         return res.status(403).json({ message: "You don't have permission to delete purchase orders." });
       }
       const owned = await PurchaseOrderController.loadOwnedPurchaseOrder(req.params.id as string, req.organization!.id);

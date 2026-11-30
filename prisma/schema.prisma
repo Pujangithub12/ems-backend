@@ -2171,7 +2171,7 @@ model ProcurementPageAccess {
   page           String   @db.VarChar
   userId         Int
   level          String   @default("view") @db.VarChar
-  /// Whether this person may delete records of the page (purchase orders only). Independent of `level`.
+  /// Whether this person may delete records of the page. Independent of `level`.
   canDelete      Boolean  @default(false)
   grantedById    Int?
   createdAt      DateTime @default(now())

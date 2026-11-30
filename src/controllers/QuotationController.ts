@@ -5,6 +5,7 @@ import { AddQuotationDto, UpdateQuotationDto, QuotationItemInput } from "../dto/
 import { buildQuotationPdf, QuotationPdfData } from "../utils/quotationPdf";
 import { pdfDataWithBase64Images } from "../utils/pdfDataJson";
 import { downloadFileFromStorageCached } from "../config/supabaseStorage";
+import { canDeleteRecords } from "../utils/procurementAccess";
 import { currentNepaliFiscalYearLabel } from "../utils/nepaliFiscalYear";
 
 const DETAIL_INCLUDE = { items: true } as const;
@@ -70,7 +71,8 @@ export class QuotationController {
         orderBy: { createdAt: "desc" },
         take: 500,
       });
-      return res.status(200).json({ quotations });
+      const canDelete = await canDeleteRecords("quotation", req);
+      return res.status(200).json({ quotations: quotations.map((q) => ({ ...q, canDelete })) });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });
@@ -231,10 +233,13 @@ export class QuotationController {
     }
   };
 
-  /** DELETE /quotations/:id */
+  /** DELETE /quotations/:id — super admins, or people given delete access on the Quotations page. */
   static deleteQuotation = async (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     try {
+      if (!(await canDeleteRecords("quotation", req))) {
+        return res.status(403).json({ message: "You don't have permission to delete quotations." });
+      }
       const existing = await QuotationController.loadOwnedQuotation(id as string, req.organization!.id);
       if (!existing) return res.status(404).json({ message: "Quotation not found" });
       await prisma.quotation.delete({ where: { id: existing.id } });
