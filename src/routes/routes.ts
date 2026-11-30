@@ -567,6 +567,10 @@ router.get("/procurement-access/purchase-orders", authMiddleware, ProcurementAcc
 router.put("/procurement-access/purchase-orders", authMiddleware, ProcurementAccessController.save("purchaseOrder"));
 router.get("/procurement-access/proforma-invoices", authMiddleware, ProcurementAccessController.get("proformaInvoice"));
 router.put("/procurement-access/proforma-invoices", authMiddleware, ProcurementAccessController.save("proformaInvoice"));
+router.get("/procurement-access/quotations", authMiddleware, ProcurementAccessController.get("quotation"));
+router.put("/procurement-access/quotations", authMiddleware, ProcurementAccessController.save("quotation"));
+router.get("/procurement-access/requisitions", authMiddleware, ProcurementAccessController.get("requisition"));
+router.put("/procurement-access/requisitions", authMiddleware, ProcurementAccessController.save("requisition"));
 router.get("/purchase-orders/:id/detail", authMiddleware, cacheResponse("procurement", 30), PurchaseOrderController.getPurchaseOrderDetail);
 router.put(
   "/purchase-orders/:id",
@@ -673,12 +677,7 @@ router.put(
   permissionMiddleware("projects.procurement"),
   ProformaInvoiceController.updateProformaInvoice,
 );
-router.delete(
-  "/proforma-invoices/:id",
-  authMiddleware,
-  permissionMiddleware("projects.procurement"),
-  ProformaInvoiceController.deleteProformaInvoice,
-);
+router.delete("/proforma-invoices/:id", authMiddleware, ProformaInvoiceController.deleteProformaInvoice);
 router.put(
   "/proforma-invoices/:id/status",
   authMiddleware,
@@ -697,7 +696,7 @@ router.get("/proforma-invoices/:id/pdf", authMiddleware, ProformaInvoiceControll
 router.get("/proforma-invoices/:id/pdf-data", authMiddleware, ProformaInvoiceController.getPdfData);
 
 // Quotations
-router.get("/workspace/quotations", authMiddleware, cacheResponse("procurement", 30, { perUser: false }), QuotationController.getAllQuotations);
+router.get("/workspace/quotations", authMiddleware, cacheResponse("procurement", 30), QuotationController.getAllQuotations);
 router.post(
   "/workspace/quotations",
   authMiddleware,
@@ -710,12 +709,7 @@ router.put(
   permissionMiddleware("projects.procurement"),
   QuotationController.updateQuotation,
 );
-router.delete(
-  "/quotations/:id",
-  authMiddleware,
-  permissionMiddleware("projects.procurement"),
-  QuotationController.deleteQuotation,
-);
+router.delete("/quotations/:id", authMiddleware, QuotationController.deleteQuotation);
 router.get("/quotations/:id/pdf", authMiddleware, QuotationController.downloadPdf);
 router.get("/quotations/:id/pdf-data", authMiddleware, QuotationController.getPdfData);
 

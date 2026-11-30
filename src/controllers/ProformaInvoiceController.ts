@@ -10,7 +10,7 @@ import { ProformaInvoiceStatus } from "../types/domain";
 import { buildProformaInvoicePdf, ProformaInvoicePdfData } from "../utils/proformaInvoicePdf";
 import { pdfDataWithBase64Images } from "../utils/pdfDataJson";
 import { downloadFileFromStorageCached } from "../config/supabaseStorage";
-import { accessLevelFor, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
+import { accessLevelFor, canDeleteRecords, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
 
 const DETAIL_INCLUDE = {
   purchaseOrder: true,
@@ -121,7 +121,9 @@ export class ProformaInvoiceController {
         // stops unbounded growth from degrading the page further as PI history accumulates.
         take: 500,
       });
-      return res.status(200).json({ proformaInvoices: await withMyAccess("proformaInvoice", proformaInvoices, req) });
+      const canDelete = await canDeleteRecords("proformaInvoice", req);
+      const rows = await withMyAccess("proformaInvoice", proformaInvoices, req);
+      return res.status(200).json({ proformaInvoices: rows.map((pi) => ({ ...pi, canDelete })) });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });
@@ -451,16 +453,16 @@ export class ProformaInvoiceController {
     }
   };
 
-  /** DELETE /proforma-invoices/:id — admin-gated. */
+  /** DELETE /proforma-invoices/:id — super admins, or people given delete access on the Proforma Invoices page. */
   static deleteProformaInvoice = async (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     try {
+      if (!(await canDeleteRecords("proformaInvoice", req))) {
+        return res.status(403).json({ message: "You don't have permission to delete proforma invoices." });
+      }
       const existing = await ProformaInvoiceController.loadOwnedProformaInvoice(id as string, req.organization!.id);
       if (!existing || !(await ProformaInvoiceController.canSee(existing, req))) {
         return res.status(404).json({ message: "Proforma invoice not found" });
-      }
-      if (!(await ProformaInvoiceController.canEdit(existing, req))) {
-        return res.status(403).json({ message: "You have view-only access to this proforma invoice." });
       }
 
       await prisma.proformaInvoice.delete({ where: { id: existing.id } });

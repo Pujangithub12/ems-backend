@@ -2,6 +2,7 @@ import { Response } from "express";
 import { prisma } from "../config/prisma";
 import { AuthRequest } from "../middlewares/auth";
 import { UserRole } from "../types/enums";
+import { canDeleteRecords } from "../utils/procurementAccess";
 
 /** Same admin/super_admin/finance gate as the rest of the Procurement group. */
 const canAccessRequisitions = (role: string) =>
@@ -64,7 +65,8 @@ export class RequisitionController {
         include: INCLUDE,
         orderBy: { createdAt: "desc" },
       });
-      return res.status(200).json({ rows: rows.map(toRow) });
+      const canDelete = await canDeleteRecords("requisition", req);
+      return res.status(200).json({ rows: rows.map((r) => ({ ...toRow(r), canDelete })) });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });
@@ -126,10 +128,12 @@ export class RequisitionController {
     }
   };
 
-  /** DELETE /workspace/requisitions/:id */
+  /** DELETE /workspace/requisitions/:id — super admins, or people given delete access on the Requisitions page. */
   static remove = async (req: AuthRequest, res: Response) => {
-    if (!canAccessRequisitions(req.user!.role)) return res.status(403).json({ message: "Forbidden" });
     try {
+      if (!(await canDeleteRecords("requisition", req))) {
+        return res.status(403).json({ message: "You don't have permission to delete requisitions." });
+      }
       const existing = await prisma.requisition.findFirst({ where: { id: parseInt(req.params.id as string), organizationId: req.organization!.id } });
       if (!existing) return res.status(404).json({ message: "Requisition not found" });
       await prisma.requisition.delete({ where: { id: existing.id } });
