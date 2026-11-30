@@ -3,7 +3,7 @@ import { prisma } from "../config/prisma";
 import { AuthRequest } from "../middlewares/auth";
 import { UserRole } from "../types/enums";
 import { roleHasPermission } from "../utils/permissionService";
-import { accessLevelFor, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
+import { accessLevelFor, canDeletePurchaseOrders, canViewPurchaseOrders, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
 import {
   CreatePurchaseOrderDto,
   UpdatePurchaseOrderDto,
@@ -28,6 +28,8 @@ const LIST_INCLUDE = {
   items: { orderBy: { id: "asc" as const } },
   createdBy: { select: { id: true, fullName: true } },
   shipment: { select: { status: true } },
+  // Shown in the delete confirmation, since deleting a PO removes these with it.
+  _count: { select: { proformaInvoices: true, goodsReceipts: true, payments: true } },
 } as const;
 
 /** Purchase Order tab (procurement pipeline v2, step 3): created directly via createPurchaseOrder, then read/updated/tracked here through PI/Shipment/GRN. */
@@ -115,9 +117,10 @@ export class PurchaseOrderController {
   }
 
   /** GET /workspace/purchase-orders — aggregated across every project in the organization.
-   * A plain admin only sees POs they created themselves; finance/super_admin see everything. */
+   * Every admin / finance / super admin sees all of them (see canViewPurchaseOrders); other members see none. */
   static getOrganizationPurchaseOrders = async (req: AuthRequest, res: Response) => {
     try {
+      if (!(await canViewPurchaseOrders(req))) return res.status(403).json({ message: "You don't have access to purchase orders." });
       const purchaseOrders = await prisma.purchaseOrder.findMany({
         where: {
           organizationId: req.organization!.id,
@@ -129,15 +132,17 @@ export class PurchaseOrderController {
         // stops unbounded growth from degrading the page further as PO history accumulates.
         take: 500,
       });
-      return res.status(200).json({ purchaseOrders: await withMyAccess("purchaseOrder", purchaseOrders, req) });
+      const canDelete = await canDeletePurchaseOrders(req);
+      const rows = await withMyAccess("purchaseOrder", purchaseOrders, req);
+      return res.status(200).json({ purchaseOrders: rows.map((po) => ({ ...po, canDelete })) });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });
     }
   };
 
-  /** GET /projects/:projectId/purchase-orders — flat list for the project-scoped tab. Same
-   * creator-scoping for plain admins as getOrganizationPurchaseOrders. */
+  /** GET /projects/:projectId/purchase-orders — flat list for one project (its Overview tab adds them up). Besides
+   * the people who can view POs, the project's own assignees may read it. */
   static getPurchaseOrders = async (req: AuthRequest, res: Response) => {
     const { projectId } = req.params;
     try {
@@ -145,6 +150,10 @@ export class PurchaseOrderController {
         where: { id: parseInt(projectId as string), organizationId: req.organization!.id },
       });
       if (!project) return res.status(404).json({ message: "Project not found" });
+      if (!(await canViewPurchaseOrders(req))) {
+        const assigned = await prisma.projectAssignee.findFirst({ where: { projectId: project.id, userId: req.user!.id } });
+        if (!assigned) return res.status(403).json({ message: "You don't have access to this project's purchase orders." });
+      }
 
       const purchaseOrders = await prisma.purchaseOrder.findMany({
         where: {
@@ -267,12 +276,11 @@ export class PurchaseOrderController {
     return purchaseOrder;
   }
 
-  /** A plain admin may only see/act on POs they created themselves or that were shared with them
-   * (see utils/procurementAccess.ts) — finance/super_admin see everything. Used everywhere loadOwnedPurchaseOrder gates access to a specific PO. */
+  /** Whether the caller may see POs at all (see utils/procurementAccess.ts). Used everywhere loadOwnedPurchaseOrder gates access to a specific PO. */
   private static async isVisibleTo(purchaseOrder: { id: number; createdById: number | null }, req: AuthRequest) {
     void purchaseOrder;
-    void req;
-    return true; // every admin / finance member can view every PO — only editing is permission-gated (see canEdit)
+    // Every admin / finance member can view every PO — editing is gated separately (see canEdit).
+    return canViewPurchaseOrders(req);
   }
 
   /** Writes need "edit" access: the creator, finance/super_admin, or an admin the PO was shared with at the "edit" level. */
@@ -581,6 +589,24 @@ export class PurchaseOrderController {
       const purchaseOrder = await PurchaseOrderController.loadPurchaseOrderDetail(loaded.po.id);
 
       return res.status(200).json({ message: "Item updated", purchaseOrder });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /** DELETE /purchase-orders/:id — removes the PO and everything recorded under it (items, proforma invoices,
+   * shipment, goods receipts, payments — all cascade). Super admins, or people given delete access on the
+   * Purchase Orders page. Stock already added to Inventory by an accepted goods receipt is not reversed. */
+  static deletePurchaseOrder = async (req: AuthRequest, res: Response) => {
+    try {
+      if (!(await canDeletePurchaseOrders(req))) {
+        return res.status(403).json({ message: "You don't have permission to delete purchase orders." });
+      }
+      const owned = await PurchaseOrderController.loadOwnedPurchaseOrder(req.params.id as string, req.organization!.id);
+      if (!owned) return res.status(404).json({ message: "Purchase order not found" });
+      await prisma.purchaseOrder.delete({ where: { id: owned.id } });
+      return res.status(200).json({ message: "Purchase order deleted" });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });

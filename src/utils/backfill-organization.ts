@@ -1,26 +1,13 @@
 import { prisma } from "../config/prisma";
 import { UserRole } from "../types/enums";
+import { getOrCreateDefaultOrganization } from "./defaultOrganization";
 
 export async function backfillOrganization() {
   console.log("Starting organization backfill...");
 
   try {
     // Step 1: Get or create default organization
-    let organization = await prisma.organization.findFirst({
-      where: { name: "EMS Workspace" },
-    });
-
-    if (!organization) {
-      organization = await prisma.organization.create({
-        data: {
-          name: "EMS Workspace",
-          description: "Default organization for all EMS data",
-        },
-      });
-      console.log("Created default EMS Workspace");
-    } else {
-      console.log("Found existing EMS Workspace");
-    }
+    const organization = await getOrCreateDefaultOrganization();
 
     // Step 2: Add all existing users as members — default role `user`;
     // anyone who should have a stronger role gets it via seedAdmin/
@@ -32,7 +19,7 @@ export async function backfillOrganization() {
     const memberUserIds = new Set(existingMemberships.map((m) => m.userId));
     const newMemberships = users
       .filter((u) => !memberUserIds.has(u.id))
-      .map((u) => ({ userId: u.id, organizationId: organization!.id, role: UserRole.USER }));
+      .map((u) => ({ userId: u.id, organizationId: organization.id, role: UserRole.USER }));
     if (newMemberships.length > 0) {
       await prisma.organizationMembership.createMany({ data: newMemberships });
     }

@@ -92,6 +92,9 @@ model Organization {
   stampImagePath     String?  @db.VarChar
   /// Storage key for the company logo, shown at the top-left of generated Quotation PDFs (see quotationPdf.ts).
   logoImagePath      String?  @db.VarChar
+  /// The default organization ("EMS Workspace"): its dashboard is the portal, a summary of every organization the
+  /// caller belongs to. Only one row has this set — see utils/defaultOrganization.ts.
+  isPortal           Boolean  @default(false)
 
   activities              Activity[]
   announcements           Announcement[]
@@ -2168,6 +2171,8 @@ model ProcurementPageAccess {
   page           String   @db.VarChar
   userId         Int
   level          String   @default("view") @db.VarChar
+  /// Whether this person may delete records of the page (purchase orders only). Independent of `level`.
+  canDelete      Boolean  @default(false)
   grantedById    Int?
   createdAt      DateTime @default(now())
 
