@@ -13,6 +13,7 @@ import { UserRole } from "./types/enums";
 import type { UserModel as User } from "./generated/prisma/models";
 import bcrypt from "bcrypt";
 import { backfillOrganization } from "./utils/backfill-organization";
+import { getOrCreateDefaultOrganization } from "./utils/defaultOrganization";
 import { seedRolePermissions } from "./utils/permissionService";
 import { authMiddleware } from "./middlewares/auth";
 import { verifyUploadAccess } from "./middlewares/uploadAccess";
@@ -141,20 +142,7 @@ app.use(uploadErrorHandler);
 // runs: the organization only needs to exist once, whichever of these
 // creates it.
 const ensureMembershipRole = async (user: User, role: UserRole) => {
-  // NOTE: "EMS Workspace" is an existing stored data value (the default
-  // organization's `name` column), not a code identifier — left exactly as
-  // written so this lookup still matches the row already in production DBs.
-  let organization = await prisma.organization.findFirst({
-    where: { name: "EMS Workspace" },
-  });
-  if (!organization) {
-    organization = await prisma.organization.create({
-      data: {
-        name: "EMS Workspace",
-        description: "Default organization for all EMS data",
-      },
-    });
-  }
+  const organization = await getOrCreateDefaultOrganization();
 
   const membership = await prisma.organizationMembership.findFirst({
     where: { userId: user.id, organizationId: organization.id },

@@ -33,6 +33,7 @@ import { OrganizationFileController } from "../controllers/OrganizationFileContr
 import { MyTaskController } from "../controllers/MyTaskController";
 import { TaskController } from "../controllers/TaskController";
 import { DashboardController } from "../controllers/DashboardController";
+import { PortalController } from "../controllers/PortalController";
 import { SubTaskController } from "../controllers/SubTaskController";
 import { TaskCommentController } from "../controllers/TaskCommentController";
 import { LeaveRequestController } from "../controllers/LeaveRequestController";
@@ -572,6 +573,7 @@ router.put(
   authMiddleware,
   PurchaseOrderController.updatePurchaseOrder,
 );
+router.delete("/purchase-orders/:id", authMiddleware, PurchaseOrderController.deletePurchaseOrder);
 router.post(
   "/purchase-orders/:id/items",
   authMiddleware,
@@ -1052,6 +1054,9 @@ router.post(
 router.get("/tasks", authMiddleware, cacheResponse("tasks", 30), TaskController.getAllTasks);
 router.get("/tasks/:id", authMiddleware, TaskController.getTaskById);
 router.get("/dashboard", authMiddleware, cacheResponse("dashboard", 30), DashboardController.getDashboard);
+// Cross-organization summary shown as the dashboard of the default ("portal") organization. Not cached: it reads many organizations.
+router.get("/portal/summary", authMiddleware, PortalController.getSummary);
+router.get("/portal/operations", authMiddleware, PortalController.getOperations);
 router.put(
   "/tasks/:id/progress",
   authMiddleware,
