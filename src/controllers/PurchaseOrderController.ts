@@ -91,6 +91,7 @@ export class PurchaseOrderController {
           vendor: true,
           project: true,
           createdBy: { select: { id: true, fullName: true } },
+          updatedBy: { select: { id: true, fullName: true } },
           shipment: { include: { insurance: true, customs: { include: { documents: true } }, letterOfCredit: true } },
         },
       }),
@@ -354,7 +355,7 @@ export class PurchaseOrderController {
       }
 
       const previousStatus = existing.status;
-      const data: any = {};
+      const data: any = { updatedById: req.user!.id };
 
       if (poNumber !== undefined) {
         const trimmed = poNumber.trim();
@@ -515,6 +516,8 @@ export class PurchaseOrderController {
         },
       });
 
+      await prisma.purchaseOrder.update({ where: { id: existing.id }, data: { updatedById: req.user!.id } });
+
       const purchaseOrder = await PurchaseOrderController.loadPurchaseOrderDetail(existing.id);
 
       return res.status(201).json({ message: "Item added", purchaseOrder });
@@ -586,6 +589,8 @@ export class PurchaseOrderController {
         },
       });
 
+      await prisma.purchaseOrder.update({ where: { id: loaded.po.id }, data: { updatedById: req.user!.id } });
+
       const purchaseOrder = await PurchaseOrderController.loadPurchaseOrderDetail(loaded.po.id);
 
       return res.status(200).json({ message: "Item updated", purchaseOrder });
@@ -639,6 +644,8 @@ export class PurchaseOrderController {
       }
 
       await prisma.purchaseOrderItem.delete({ where: { id: loaded.item.id } });
+
+      await prisma.purchaseOrder.update({ where: { id: loaded.po.id }, data: { updatedById: req.user!.id } });
 
       const purchaseOrder = await PurchaseOrderController.loadPurchaseOrderDetail(loaded.po.id);
 
