@@ -47,6 +47,7 @@ model User {
   procurementStatusHistoryChanges   ProcurementStatusHistory[]
   purchaseOrderStatusHistoryChanges PurchaseOrderStatusHistory[]
   purchaseOrdersCreated             PurchaseOrder[]              @relation("PurchaseOrderCreatedBy")
+  purchaseOrdersUpdated             PurchaseOrder[]              @relation("PurchaseOrderUpdatedBy")
   purchaseOrderPaymentsLogged       PurchaseOrderPayment[]
   financeManualRecordsCreated       FinanceManualRecord[]
   debtorRecordsCreated              DebtorRecord[]
@@ -1108,6 +1109,8 @@ model PurchaseOrder {
   /// Whoever created this PO — plain admins only see/edit POs they created themselves (see
   /// PurchaseOrderController); finance/super_admin see everything.
   createdById           Int?
+  /// Whoever last edited this PO (header fields or line items) — null until the first edit after this field was added.
+  updatedById           Int?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @default(now()) @updatedAt
   vendorId              Int?
@@ -1116,6 +1119,7 @@ model PurchaseOrder {
 
   vendor           Vendor?                      @relation(fields: [vendorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   createdBy        User?                        @relation("PurchaseOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  updatedBy        User?                        @relation("PurchaseOrderUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
   project          Project?                     @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   organization     Organization?                @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   items            PurchaseOrderItem[]
