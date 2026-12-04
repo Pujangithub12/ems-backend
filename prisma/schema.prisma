@@ -1103,6 +1103,10 @@ model PurchaseOrder {
   currency              String?   @db.VarChar
   /// User-defined extra columns of the line-items table, as [{ "key": "c1", "label": "Brand" }, ...] — values live in PurchaseOrderItem.customValues keyed by `key`. Printed on the PDF between Quantity and Unit Price.
   itemColumns           Json?
+  /// Headings typed over the built-in line-item columns, as { "item": "Description", "unitPrice": "Rate", ... }
+  /// (keys: sn, item, hsn, qty, unit, unitPrice, vat, total). Missing keys use the default heading. The PDF uses the
+  /// ones it prints (sn, item, hsn, qty, unitPrice, total).
+  columnLabels          Json?
   /// "local" | "international" — drives whether Insurance/Customs apply, see PurchaseType in types/domain.ts
   purchaseType          String    @default("local") @db.VarChar
   status                String    @default("created") @db.VarChar

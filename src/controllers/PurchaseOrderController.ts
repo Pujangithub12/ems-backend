@@ -62,6 +62,21 @@ function sanitizeItemColumns(input: unknown): { key: string; label: string }[] {
   return out;
 }
 
+/** Built-in line-item columns whose heading can be renamed (see PurchaseOrder.columnLabels). */
+const LABELLED_COLUMNS = ["sn", "item", "hsn", "qty", "unit", "unitPrice", "vat", "total"] as const;
+
+/** Cleans renamed headings into { column: text } (unknown columns and blanks dropped), or DbNull when there are none. */
+function sanitizeColumnLabels(input: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return Prisma.DbNull;
+  const out: Record<string, string> = {};
+  for (const key of LABELLED_COLUMNS) {
+    const value = (input as Record<string, unknown>)[key];
+    const label = typeof value === "string" ? value.trim().slice(0, 60) : "";
+    if (label) out[key] = label;
+  }
+  return Object.keys(out).length ? out : Prisma.DbNull;
+}
+
 /** Cleans one item's custom column values into { key: text } (blank values dropped), or DbNull when there are none. */
 function sanitizeCustomValues(input: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
   if (!input || typeof input !== "object" || Array.isArray(input)) return Prisma.DbNull;
@@ -336,6 +351,7 @@ export class PurchaseOrderController {
       status,
       items,
       itemColumns,
+      columnLabels,
       specTables,
     }: UpdatePurchaseOrderDto = req.body;
 
@@ -406,6 +422,7 @@ export class PurchaseOrderController {
         const cols = sanitizeItemColumns(itemColumns);
         data.itemColumns = cols.length ? cols : Prisma.DbNull;
       }
+      if (columnLabels !== undefined) data.columnLabels = sanitizeColumnLabels(columnLabels);
       if (specTables !== undefined) {
         const resolvedTables = (Array.isArray(specTables) ? specTables : [])
           .map((table, tableIndex) => {
@@ -817,6 +834,7 @@ export class PurchaseOrderController {
       vendor: purchaseOrder.vendor,
       items: purchaseOrder.items,
       itemColumns: purchaseOrder.itemColumns,
+      columnLabels: purchaseOrder.columnLabels,
       specTables: purchaseOrder.specTables,
     };
 

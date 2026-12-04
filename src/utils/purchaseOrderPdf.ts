@@ -79,6 +79,8 @@ export interface PurchaseOrderPdfData {
   items: PurchaseOrderPdfItem[];
   /** User-defined extra columns of the items table, [{ key, label }] (JSON from Prisma, hence unknown) — drawn between Quantity and Unit Price. */
   itemColumns?: unknown;
+  /** Renamed headings of the built-in columns, { sn, item, hsn, qty, unitPrice, total } (JSON from Prisma, hence unknown). */
+  columnLabels?: unknown;
   /** Any number of free-form tables shown right above Payment Terms (e.g. "Technical
    * Specification", "Electricity Requirement", "Electrical Motor data...") — each with its own
    * title, column headers and rows. `columns`/`cells` come back from Prisma as JsonValue, hence
@@ -396,6 +398,13 @@ export function buildPurchaseOrderPdf(po: PurchaseOrderPdfData): PDFKit.PDFDocum
     unitPrice: "Unit Price",
     amount: "Amount",
   };
+  // Headings renamed on the form replace the defaults; Quantity keeps its shared-unit suffix.
+  const renamed = po.columnLabels && typeof po.columnLabels === "object" ? (po.columnLabels as Record<string, unknown>) : {};
+  const renamedOf = (formKey: string) => (typeof renamed[formKey] === "string" ? (renamed[formKey] as string).trim() : "");
+  for (const [pdfKey, formKey] of [["sn", "sn"], ["desc", "item"], ["hsn", "hsn"], ["unitPrice", "unitPrice"], ["amount", "total"]] as const) {
+    if (renamedOf(formKey)) colLabels[pdfKey] = renamedOf(formKey);
+  }
+  if (renamedOf("qty")) colLabels.qty = commonUnit ? `${renamedOf("qty")} (${commonUnit})` : renamedOf("qty");
   for (const c of customCols) colLabels[`x:${c.key}`] = c.label;
   const cols = colOrder.map((key) => ({
     key,

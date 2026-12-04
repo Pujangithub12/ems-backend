@@ -124,6 +124,8 @@ export interface UpdatePurchaseOrderDto {
   items?: UpdatePurchaseOrderItemDto[];
   /** User-defined extra columns of the line-items table — full replace when present. */
   itemColumns?: { key: string; label: string }[];
+  /** Renamed headings of the built-in line-item columns — full replace when present (see PurchaseOrder.columnLabels). */
+  columnLabels?: Record<string, string> | null;
   /** Full replace when present — omit to leave existing tables untouched, pass an empty array to
    * clear all of them. Any table missing a title or ending up with no non-blank rows is dropped
    * before saving, see PurchaseOrderController.updatePurchaseOrder. */
