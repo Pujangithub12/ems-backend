@@ -21,6 +21,7 @@ import { DebtorController } from "../controllers/DebtorController";
 import { RequisitionController } from "../controllers/RequisitionController";
 import { DebtorClaimController } from "../controllers/DebtorClaimController";
 import { ShipmentTrackingController } from "../controllers/ShipmentTrackingController";
+import { PoTrackingController } from "../controllers/PoTrackingController";
 import { ProformaInvoiceController } from "../controllers/ProformaInvoiceController";
 import { ProcurementAccessController } from "../controllers/ProcurementAccessController";
 import { QuotationController } from "../controllers/QuotationController";
@@ -651,6 +652,12 @@ router.delete("/workspace/finance/manual-records/:id/lines/:lineId", authMiddlew
 
 // Shipment Tracking — Finance page's second tab, a freeform logistics log (org-wide,
 // admin/super_admin/finance; gated inline in the controller, same as the rest of Finance).
+// Track PO — one row per purchase order (payment -> vendor -> transit -> customs -> received).
+router.get("/workspace/po-tracking", authMiddleware, cacheResponse("procurement", 30), PoTrackingController.list);
+router.put("/purchase-orders/:id/tracking", authMiddleware, PoTrackingController.save);
+router.post("/workspace/po-tracking", authMiddleware, PoTrackingController.create);
+router.put("/workspace/po-tracking/:entryId", authMiddleware, PoTrackingController.updateEntry);
+router.delete("/workspace/po-tracking/:entryId", authMiddleware, PoTrackingController.removeEntry);
 router.get("/workspace/shipment-tracking", authMiddleware, cacheResponse("procurement", 30, { perUser: false }), ShipmentTrackingController.list);
 router.get("/workspace/shipment-tracking/pdf", authMiddleware, ShipmentTrackingController.exportPdf);
 router.post("/workspace/shipment-tracking", authMiddleware, ShipmentTrackingController.create);

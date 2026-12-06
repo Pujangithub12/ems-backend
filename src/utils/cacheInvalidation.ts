@@ -39,6 +39,7 @@ export const CACHE_GROUPS: Record<string, string[]> = {
     "PurchaseOrder",
     "PurchaseOrderItem",
     "PurchaseOrderPayment",
+    "PurchaseOrderTracking",
     "PurchaseOrderStatusHistory",
     "PurchaseOrderSpecTable",
     "PurchaseOrderSpecTableRow",

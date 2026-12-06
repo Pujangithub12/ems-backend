@@ -1,0 +1,259 @@
+import { Response } from "express";
+import { prisma } from "../config/prisma";
+import { AuthRequest } from "../middlewares/auth";
+import { accessLevelFor, canViewPurchaseOrders, withMyAccess } from "../utils/procurementAccess";
+
+/** Body of the save / create endpoints. Every field is optional; null (or "") clears it. */
+type SaveTrackingDto = {
+  amountProcessed?: unknown;
+  amountProcessedDate?: unknown;
+  vendorReceivedDate?: unknown;
+  transitDate?: unknown;
+  customsArrivalDate?: unknown;
+  customsClearedDate?: unknown;
+  goodsReceivedBy?: unknown;
+  // Manual entries only.
+  piNumber?: unknown;
+  projectName?: unknown;
+  vendorName?: unknown;
+  poNumber?: unknown;
+};
+
+const DATE_FIELDS = ["amountProcessedDate", "vendorReceivedDate", "transitDate", "customsArrivalDate", "customsClearedDate"] as const;
+const TEXT_FIELDS = { goodsReceivedBy: "Goods received by", piNumber: "PI", projectName: "Project name", vendorName: "Vendor", poNumber: "PO No." } as const;
+const ENTRY_FIELDS = ["piNumber", "projectName", "vendorName", "poNumber"] as const;
+
+/** "YYYY-MM-DD" -> Date, null/"" -> null, anything else -> undefined (invalid). */
+function parseDay(value: unknown): Date | null | undefined {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const d = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value ? undefined : d;
+}
+
+const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+
+/**
+ * Validates the fields present in the body. `withEntryFields` also accepts the PI / project / vendor / PO No. of a
+ * manual entry (a row tied to a purchase order takes those from the PO).
+ */
+function parseBody(body: SaveTrackingDto, withEntryFields: boolean): { data: Record<string, unknown> } | { error: string } {
+  const data: Record<string, unknown> = {};
+  for (const field of DATE_FIELDS) {
+    if (body[field] === undefined) continue;
+    const parsed = parseDay(body[field]);
+    if (parsed === undefined) return { error: `${field} must be a date (YYYY-MM-DD)` };
+    data[field] = parsed;
+  }
+  if (body.amountProcessed !== undefined) {
+    if (body.amountProcessed === null || body.amountProcessed === "") data.amountProcessed = null;
+    else {
+      const amount = Number(body.amountProcessed);
+      if (!Number.isFinite(amount) || amount < 0) return { error: "Amount processed must be a number of 0 or more" };
+      data.amountProcessed = amount;
+    }
+  }
+  for (const [field, label] of Object.entries(TEXT_FIELDS) as [keyof typeof TEXT_FIELDS, string][]) {
+    if (body[field] === undefined || (!withEntryFields && field !== "goodsReceivedBy")) continue;
+    if (body[field] !== null && typeof body[field] !== "string") return { error: `${label} must be text` };
+    data[field] = ((body[field] as string | null) ?? "").trim().slice(0, 200) || null;
+  }
+  return { data };
+}
+
+type TrackingRecord = {
+  amountProcessed: unknown;
+  amountProcessedDate: Date | null;
+  vendorReceivedDate: Date | null;
+  transitDate: Date | null;
+  customsArrivalDate: Date | null;
+  customsClearedDate: Date | null;
+  goodsReceivedBy: string | null;
+};
+
+const trackingOut = (t: TrackingRecord | null) => ({
+  amountProcessed: t?.amountProcessed != null ? Number(t.amountProcessed) : null,
+  amountProcessedDate: day(t?.amountProcessedDate),
+  vendorReceivedDate: day(t?.vendorReceivedDate),
+  transitDate: day(t?.transitDate),
+  customsArrivalDate: day(t?.customsArrivalDate),
+  customsClearedDate: day(t?.customsClearedDate),
+  goodsReceivedBy: t?.goodsReceivedBy ?? null,
+});
+
+/** A manual entry of the caller's organization, or null. */
+const findEntry = (req: AuthRequest) => {
+  const id = parseInt(req.params.entryId as string);
+  if (!Number.isInteger(id)) return Promise.resolve(null);
+  return prisma.purchaseOrderTracking.findFirst({
+    where: { id, organizationId: req.organization!.id, purchaseOrderId: null },
+    select: { id: true, createdById: true, piNumber: true, projectName: true, vendorName: true, poNumber: true },
+  });
+};
+
+/**
+ * Track PO — one row per purchase order, following it from payment to goods received, plus rows typed in by hand
+ * for orders that aren't in the app. A PO's PI, project, vendor and number come from the PO itself; "Amount
+ * processed" (and its date) defaults to its logged payments and "Goods received by" to its latest goods receipt,
+ * but both can be typed over. A manual entry has every column typed in.
+ *
+ * Who can change a row: for a PO, whoever can edit that PO; for a manual entry, its creator and anyone with edit
+ * access to the Purchase Orders page (super admins, finance, admins granted edit).
+ */
+export class PoTrackingController {
+  /** GET /workspace/po-tracking */
+  static list = async (req: AuthRequest, res: Response) => {
+    try {
+      if (!(await canViewPurchaseOrders(req))) return res.status(403).json({ message: "Forbidden" });
+      const organizationId = req.organization!.id;
+      const [orders, entries] = await Promise.all([
+        prisma.purchaseOrder.findMany({
+          where: { organizationId },
+          orderBy: { createdAt: "desc" },
+          take: 500,
+          select: {
+            id: true,
+            poNumber: true,
+            status: true,
+            currency: true,
+            createdById: true,
+            createdAt: true,
+            project: { select: { name: true } },
+            vendor: { select: { name: true } },
+            proformaInvoices: { select: { piNumber: true, id: true }, orderBy: { createdAt: "asc" } },
+            payments: { select: { amount: true, paidDate: true } },
+            goodsReceipts: { select: { receivedBy: { select: { fullName: true } } }, orderBy: { createdAt: "desc" }, take: 1 },
+            tracking: true,
+          },
+        }),
+        prisma.purchaseOrderTracking.findMany({
+          where: { organizationId, purchaseOrderId: null },
+          orderBy: { createdAt: "desc" },
+          take: 500,
+        }),
+      ]);
+
+      const poRows = (await withMyAccess("purchaseOrder", orders, req)).map((o) => {
+        const paid = o.payments.reduce((sum, p) => sum + Number(p.amount), 0);
+        const lastPaid = o.payments.reduce<Date | null>((latest, p) => (!latest || p.paidDate > latest ? p.paidDate : latest), null);
+        return {
+          purchaseOrderId: o.id as number | null,
+          entryId: null as number | null,
+          poNumber: o.poNumber,
+          status: o.status as string,
+          currency: o.currency?.trim() || "NPR",
+          createdAt: o.createdAt,
+          piNumbers: o.proformaInvoices.map((pi) => pi.piNumber || `PI #${pi.id}`),
+          projectName: o.project?.name ?? null,
+          vendorName: o.vendor?.name ?? null,
+          // What the PO's payments say, shown when nothing was typed here.
+          paymentsTotal: o.payments.length ? paid : null,
+          lastPaymentDate: day(lastPaid),
+          goodsReceiptBy: o.goodsReceipts[0]?.receivedBy?.fullName ?? null,
+          tracking: trackingOut(o.tracking),
+          canEdit: o.myAccess === "edit",
+        };
+      });
+      const entryRows = (await withMyAccess("purchaseOrder", entries, req)).map((e) => ({
+        purchaseOrderId: null as number | null,
+        entryId: e.id as number | null,
+        poNumber: e.poNumber,
+        status: "manual",
+        currency: "NPR",
+        createdAt: e.createdAt,
+        piNumbers: e.piNumber ? [e.piNumber] : [],
+        projectName: e.projectName,
+        vendorName: e.vendorName,
+        paymentsTotal: null,
+        lastPaymentDate: null,
+        goodsReceiptBy: null,
+        tracking: trackingOut(e),
+        canEdit: e.myAccess === "edit",
+      }));
+      const rows = [...poRows, ...entryRows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      return res.status(200).json({ rows });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /** PUT /purchase-orders/:id/tracking — same edit rights as the purchase order itself. */
+  static save = async (req: AuthRequest, res: Response) => {
+    try {
+      const id = parseInt(req.params.id as string);
+      const po = Number.isInteger(id)
+        ? await prisma.purchaseOrder.findFirst({ where: { id, organizationId: req.organization!.id }, select: { id: true, createdById: true } })
+        : null;
+      if (!po || !(await canViewPurchaseOrders(req))) return res.status(404).json({ message: "Purchase order not found" });
+      if ((await accessLevelFor("purchaseOrder", po, req)) !== "edit") {
+        return res.status(403).json({ message: "You have view-only access to this purchase order." });
+      }
+      const parsed = parseBody((req.body ?? {}) as SaveTrackingDto, false);
+      if ("error" in parsed) return res.status(400).json({ message: parsed.error });
+
+      await prisma.purchaseOrderTracking.upsert({
+        where: { purchaseOrderId: po.id },
+        create: { purchaseOrderId: po.id, organizationId: req.organization!.id, ...parsed.data, createdById: req.user!.id, updatedById: req.user!.id },
+        update: { ...parsed.data, updatedById: req.user!.id },
+      });
+      return res.status(200).json({ message: "Tracking updated" });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /** POST /workspace/po-tracking — a manual entry, for an order that isn't in the app. */
+  static create = async (req: AuthRequest, res: Response) => {
+    try {
+      if (!(await canViewPurchaseOrders(req))) return res.status(403).json({ message: "Forbidden" });
+      const parsed = parseBody((req.body ?? {}) as SaveTrackingDto, true);
+      if ("error" in parsed) return res.status(400).json({ message: parsed.error });
+      if (!ENTRY_FIELDS.some((f) => parsed.data[f])) return res.status(400).json({ message: "Enter at least a PI, project, vendor or PO No." });
+
+      const entry = await prisma.purchaseOrderTracking.create({
+        data: { ...parsed.data, organizationId: req.organization!.id, createdById: req.user!.id, updatedById: req.user!.id },
+        select: { id: true },
+      });
+      return res.status(201).json({ message: "Entry added", id: entry.id });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /** PUT /workspace/po-tracking/:entryId — edit a manual entry. */
+  static updateEntry = async (req: AuthRequest, res: Response) => {
+    try {
+      const entry = (await canViewPurchaseOrders(req)) ? await findEntry(req) : null;
+      if (!entry) return res.status(404).json({ message: "Entry not found" });
+      if ((await accessLevelFor("purchaseOrder", entry, req)) !== "edit") return res.status(403).json({ message: "You have view-only access to this entry." });
+      const parsed = parseBody((req.body ?? {}) as SaveTrackingDto, true);
+      if ("error" in parsed) return res.status(400).json({ message: parsed.error });
+      // An entry must keep something to identify it by.
+      if (!ENTRY_FIELDS.some((f) => (parsed.data[f] !== undefined ? parsed.data[f] : entry[f]))) {
+        return res.status(400).json({ message: "Enter at least a PI, project, vendor or PO No." });
+      }
+      await prisma.purchaseOrderTracking.update({ where: { id: entry.id }, data: { ...parsed.data, updatedById: req.user!.id } });
+      return res.status(200).json({ message: "Entry updated" });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /** DELETE /workspace/po-tracking/:entryId — remove a manual entry. */
+  static removeEntry = async (req: AuthRequest, res: Response) => {
+    try {
+      const entry = (await canViewPurchaseOrders(req)) ? await findEntry(req) : null;
+      if (!entry) return res.status(404).json({ message: "Entry not found" });
+      if ((await accessLevelFor("purchaseOrder", entry, req)) !== "edit") return res.status(403).json({ message: "You have view-only access to this entry." });
+      await prisma.purchaseOrderTracking.delete({ where: { id: entry.id } });
+      return res.status(200).json({ message: "Entry deleted" });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+}
