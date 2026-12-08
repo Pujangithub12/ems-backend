@@ -1406,6 +1406,8 @@ model PurchaseOrderTracking {
   customsArrivalDate  DateTime? @db.Date
   customsClearedDate  DateTime? @db.Date
   goodsReceivedBy     String?   @db.VarChar
+  /// Currency code (NRB ISO3, e.g. "USD") of the amount processed — overrides the purchase order's own currency; a manual entry with none is treated as NPR.
+  currency            String?   @db.VarChar
   updatedById         Int?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt

@@ -2,6 +2,7 @@ import { Response } from "express";
 import { prisma } from "../config/prisma";
 import { AuthRequest } from "../middlewares/auth";
 import { accessLevelFor, canViewPurchaseOrders, withMyAccess } from "../utils/procurementAccess";
+import { getTodayNrbCurrencies } from "../utils/exchangeRates";
 
 /** Body of the save / create endpoints. Every field is optional; null (or "") clears it. */
 type SaveTrackingDto = {
@@ -12,6 +13,7 @@ type SaveTrackingDto = {
   customsArrivalDate?: unknown;
   customsClearedDate?: unknown;
   goodsReceivedBy?: unknown;
+  currency?: unknown;
   // Manual entries only.
   piNumber?: unknown;
   projectName?: unknown;
@@ -53,6 +55,11 @@ function parseBody(body: SaveTrackingDto, withEntryFields: boolean): { data: Rec
       data.amountProcessed = amount;
     }
   }
+  if (body.currency !== undefined) {
+    if (body.currency === null || body.currency === "") data.currency = null;
+    else if (typeof body.currency === "string" && /^[A-Za-z]{3}$/.test(body.currency.trim())) data.currency = body.currency.trim().toUpperCase();
+    else return { error: "Currency must be a 3-letter code (e.g. USD)" };
+  }
   for (const [field, label] of Object.entries(TEXT_FIELDS) as [keyof typeof TEXT_FIELDS, string][]) {
     if (body[field] === undefined || (!withEntryFields && field !== "goodsReceivedBy")) continue;
     if (body[field] !== null && typeof body[field] !== "string") return { error: `${label} must be text` };
@@ -69,6 +76,7 @@ type TrackingRecord = {
   customsArrivalDate: Date | null;
   customsClearedDate: Date | null;
   goodsReceivedBy: string | null;
+  currency: string | null;
 };
 
 const trackingOut = (t: TrackingRecord | null) => ({
@@ -79,7 +87,22 @@ const trackingOut = (t: TrackingRecord | null) => ({
   customsArrivalDate: day(t?.customsArrivalDate),
   customsClearedDate: day(t?.customsClearedDate),
   goodsReceivedBy: t?.goodsReceivedBy ?? null,
+  currency: t?.currency ?? null,
 });
+
+/** A usable currency code (upper-cased 3 letters; this app's older "RMB" is NRB's "CNY"), or null for free text like "US Dollar". */
+const toCurrencyCode = (raw: string | null | undefined): string | null => {
+  const code = (raw ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) return null;
+  return code === "RMB" ? "CNY" : code;
+};
+
+/** The amount in NPR at today's NRB sell rate, or null when the amount / currency / rate isn't available. */
+const toNpr = (amount: number | null, code: string | null, sellRates: Map<string, number>): number | null => {
+  if (amount == null || code == null) return null;
+  const rate = code === "NPR" ? 1 : sellRates.get(code);
+  return rate == null ? null : Math.round(amount * rate * 100) / 100;
+};
 
 /** A manual entry of the caller's organization, or null. */
 const findEntry = (req: AuthRequest) => {
@@ -106,7 +129,7 @@ export class PoTrackingController {
     try {
       if (!(await canViewPurchaseOrders(req))) return res.status(403).json({ message: "Forbidden" });
       const organizationId = req.organization!.id;
-      const [orders, entries] = await Promise.all([
+      const [orders, entries, nrbCurrencies] = await Promise.all([
         prisma.purchaseOrder.findMany({
           where: { organizationId },
           orderBy: { createdAt: "desc" },
@@ -131,11 +154,17 @@ export class PoTrackingController {
           orderBy: { createdAt: "desc" },
           take: 500,
         }),
+        getTodayNrbCurrencies(),
       ]);
+      const sellRates = new Map(nrbCurrencies.map((c) => [c.code, c.sell]));
 
       const poRows = (await withMyAccess("purchaseOrder", orders, req)).map((o) => {
         const paid = o.payments.reduce((sum, p) => sum + Number(p.amount), 0);
         const lastPaid = o.payments.reduce<Date | null>((latest, p) => (!latest || p.paidDate > latest ? p.paidDate : latest), null);
+        const tracking = trackingOut(o.tracking);
+        const paymentsTotal = o.payments.length ? paid : null;
+        // A currency picked on this page wins; otherwise the PO's own (NPR when it has none).
+        const effectiveCurrency = toCurrencyCode(tracking.currency ?? (o.currency?.trim() || "NPR"));
         return {
           purchaseOrderId: o.id as number | null,
           entryId: null as number | null,
@@ -147,31 +176,42 @@ export class PoTrackingController {
           projectName: o.project?.name ?? null,
           vendorName: o.vendor?.name ?? null,
           // What the PO's payments say, shown when nothing was typed here.
-          paymentsTotal: o.payments.length ? paid : null,
+          paymentsTotal,
           lastPaymentDate: day(lastPaid),
           goodsReceiptBy: o.goodsReceipts[0]?.receivedBy?.fullName ?? null,
-          tracking: trackingOut(o.tracking),
+          tracking,
+          effectiveCurrency,
+          amountInNpr: toNpr(tracking.amountProcessed ?? paymentsTotal, effectiveCurrency, sellRates),
           canEdit: o.myAccess === "edit",
         };
       });
-      const entryRows = (await withMyAccess("purchaseOrder", entries, req)).map((e) => ({
-        purchaseOrderId: null as number | null,
-        entryId: e.id as number | null,
-        poNumber: e.poNumber,
-        status: "manual",
-        currency: "NPR",
-        createdAt: e.createdAt,
-        piNumbers: e.piNumber ? [e.piNumber] : [],
-        projectName: e.projectName,
-        vendorName: e.vendorName,
-        paymentsTotal: null,
-        lastPaymentDate: null,
-        goodsReceiptBy: null,
-        tracking: trackingOut(e),
-        canEdit: e.myAccess === "edit",
-      }));
+      const entryRows = (await withMyAccess("purchaseOrder", entries, req)).map((e) => {
+        const tracking = trackingOut(e);
+        // A manual entry with no currency picked is in NPR, as it always was.
+        const effectiveCurrency = toCurrencyCode(tracking.currency ?? "NPR");
+        return {
+          purchaseOrderId: null as number | null,
+          entryId: e.id as number | null,
+          poNumber: e.poNumber,
+          status: "manual",
+          currency: "NPR",
+          createdAt: e.createdAt,
+          piNumbers: e.piNumber ? [e.piNumber] : [],
+          projectName: e.projectName,
+          vendorName: e.vendorName,
+          paymentsTotal: null,
+          lastPaymentDate: null,
+          goodsReceiptBy: null,
+          tracking,
+          effectiveCurrency,
+          amountInNpr: toNpr(tracking.amountProcessed, effectiveCurrency, sellRates),
+          canEdit: e.myAccess === "edit",
+        };
+      });
       const rows = [...poRows, ...entryRows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      return res.status(200).json({ rows });
+      // Every currency NRB publishes today (plus NPR) — feeds the Currency dropdown on the page's form.
+      const currencies = [{ code: "NPR", name: "Nepalese Rupee" }, ...nrbCurrencies.filter((c) => c.code !== "NPR").map(({ code, name }) => ({ code, name }))];
+      return res.status(200).json({ rows, currencies });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });
