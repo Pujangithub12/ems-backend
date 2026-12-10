@@ -1,8 +1,9 @@
 import { Response } from "express";
 import { prisma } from "../config/prisma";
 import { AuthRequest } from "../middlewares/auth";
-import { accessLevelFor, canViewPurchaseOrders, withMyAccess } from "../utils/procurementAccess";
+import { accessLevelFor, canDeleteRecords, canViewPurchaseOrders, withMyAccess } from "../utils/procurementAccess";
 import { getTodayNrbCurrencies } from "../utils/exchangeRates";
+import { purchaseOrderGrandTotal } from "./PortalController";
 
 /** Body of the save / create endpoints. Every field is optional; null (or "") clears it. */
 type SaveTrackingDto = {
@@ -14,6 +15,13 @@ type SaveTrackingDto = {
   customsClearedDate?: unknown;
   goodsReceivedBy?: unknown;
   currency?: unknown;
+  advancePaymentNpr?: unknown;
+  commercialInvoiceNo?: unknown;
+  commercialInvoiceAmount?: unknown;
+  scope?: unknown;
+  processingType?: unknown;
+  remainingAmount?: unknown;
+  piAmount?: unknown;
   // Manual entries only.
   piNumber?: unknown;
   projectName?: unknown;
@@ -22,8 +30,10 @@ type SaveTrackingDto = {
 };
 
 const DATE_FIELDS = ["amountProcessedDate", "vendorReceivedDate", "transitDate", "customsArrivalDate", "customsClearedDate"] as const;
-const TEXT_FIELDS = { goodsReceivedBy: "Goods received by", piNumber: "PI", projectName: "Project name", vendorName: "Vendor", poNumber: "PO No." } as const;
+const TEXT_FIELDS = { goodsReceivedBy: "Goods received by", commercialInvoiceNo: "Commercial invoice", piNumber: "PI", projectName: "Project name", vendorName: "Vendor", poNumber: "PO No." } as const;
 const ENTRY_FIELDS = ["piNumber", "projectName", "vendorName", "poNumber"] as const;
+const CHOICE_FIELDS = { scope: ["local", "international"], processingType: ["LC", "TT", "RTGS"] } as const;
+const AMOUNT_FIELDS = { amountProcessed: "Amount processed", advancePaymentNpr: "Advance payment", commercialInvoiceAmount: "Commercial invoice amount", remainingAmount: "Remaining amount", piAmount: "PI amount" } as const;
 
 /** "YYYY-MM-DD" -> Date, null/"" -> null, anything else -> undefined (invalid). */
 function parseDay(value: unknown): Date | null | undefined {
@@ -47,12 +57,13 @@ function parseBody(body: SaveTrackingDto, withEntryFields: boolean): { data: Rec
     if (parsed === undefined) return { error: `${field} must be a date (YYYY-MM-DD)` };
     data[field] = parsed;
   }
-  if (body.amountProcessed !== undefined) {
-    if (body.amountProcessed === null || body.amountProcessed === "") data.amountProcessed = null;
+  for (const [field, label] of Object.entries(AMOUNT_FIELDS) as [keyof typeof AMOUNT_FIELDS, string][]) {
+    if (body[field] === undefined) continue;
+    if (body[field] === null || body[field] === "") data[field] = null;
     else {
-      const amount = Number(body.amountProcessed);
-      if (!Number.isFinite(amount) || amount < 0) return { error: "Amount processed must be a number of 0 or more" };
-      data.amountProcessed = amount;
+      const amount = Number(body[field]);
+      if (!Number.isFinite(amount) || amount < 0) return { error: `${label} must be a number of 0 or more` };
+      data[field] = amount;
     }
   }
   if (body.currency !== undefined) {
@@ -60,8 +71,14 @@ function parseBody(body: SaveTrackingDto, withEntryFields: boolean): { data: Rec
     else if (typeof body.currency === "string" && /^[A-Za-z]{3}$/.test(body.currency.trim())) data.currency = body.currency.trim().toUpperCase();
     else return { error: "Currency must be a 3-letter code (e.g. USD)" };
   }
+  for (const [field, allowed] of Object.entries(CHOICE_FIELDS) as [keyof typeof CHOICE_FIELDS, readonly string[]][]) {
+    if (body[field] === undefined) continue;
+    if (body[field] === null || body[field] === "") data[field] = null;
+    else if (typeof body[field] === "string" && allowed.includes(body[field] as string)) data[field] = body[field];
+    else return { error: `${field} must be one of: ${allowed.join(", ")}` };
+  }
   for (const [field, label] of Object.entries(TEXT_FIELDS) as [keyof typeof TEXT_FIELDS, string][]) {
-    if (body[field] === undefined || (!withEntryFields && field !== "goodsReceivedBy")) continue;
+    if (body[field] === undefined || (!withEntryFields && (ENTRY_FIELDS as readonly string[]).includes(field))) continue;
     if (body[field] !== null && typeof body[field] !== "string") return { error: `${label} must be text` };
     data[field] = ((body[field] as string | null) ?? "").trim().slice(0, 200) || null;
   }
@@ -77,6 +94,13 @@ type TrackingRecord = {
   customsClearedDate: Date | null;
   goodsReceivedBy: string | null;
   currency: string | null;
+  advancePaymentNpr: unknown;
+  commercialInvoiceNo: string | null;
+  commercialInvoiceAmount: unknown;
+  scope: string | null;
+  processingType: string | null;
+  remainingAmount: unknown;
+  piAmount: unknown;
 };
 
 const trackingOut = (t: TrackingRecord | null) => ({
@@ -88,7 +112,17 @@ const trackingOut = (t: TrackingRecord | null) => ({
   customsClearedDate: day(t?.customsClearedDate),
   goodsReceivedBy: t?.goodsReceivedBy ?? null,
   currency: t?.currency ?? null,
+  advancePaymentNpr: t?.advancePaymentNpr != null ? Number(t.advancePaymentNpr) : null,
+  commercialInvoiceNo: t?.commercialInvoiceNo ?? null,
+  commercialInvoiceAmount: t?.commercialInvoiceAmount != null ? Number(t.commercialInvoiceAmount) : null,
+  scope: t?.scope ?? null,
+  processingType: t?.processingType ?? null,
+  remainingAmount: t?.remainingAmount != null ? Number(t.remainingAmount) : null,
+  piAmount: t?.piAmount != null ? Number(t.piAmount) : null,
 });
+
+/** Which tab a row is on: the one picked, else local for NPR and international for any other currency. */
+const scopeOf = (picked: string | null, currency: string | null) => picked ?? (currency == null || currency === "NPR" ? "local" : "international");
 
 /** A usable currency code (upper-cased 3 letters; this app's older "RMB" is NRB's "CNY"), or null for free text like "US Dollar". */
 const toCurrencyCode = (raw: string | null | undefined): string | null => {
@@ -143,10 +177,15 @@ export class PoTrackingController {
             createdAt: true,
             project: { select: { name: true } },
             vendor: { select: { name: true } },
-            proformaInvoices: { select: { piNumber: true, id: true }, orderBy: { createdAt: "asc" } },
+            proformaInvoices: {
+              select: { piNumber: true, id: true, taxPercent: true, items: { select: { quantity: true, unitPrice: true, taxable: true } } },
+              orderBy: { createdAt: "asc" },
+            },
             payments: { select: { amount: true, paidDate: true } },
             goodsReceipts: { select: { receivedBy: { select: { fullName: true } } }, orderBy: { createdAt: "desc" }, take: 1 },
             tracking: true,
+            taxPercent: true,
+            items: { select: { quantity: true, unitPrice: true, taxable: true } },
           },
         }),
         prisma.purchaseOrderTracking.findMany({
@@ -157,6 +196,7 @@ export class PoTrackingController {
         getTodayNrbCurrencies(),
       ]);
       const sellRates = new Map(nrbCurrencies.map((c) => [c.code, c.sell]));
+      const canDelete = await canDeleteRecords("poTracking", req);
 
       const poRows = (await withMyAccess("purchaseOrder", orders, req)).map((o) => {
         const paid = o.payments.reduce((sum, p) => sum + Number(p.amount), 0);
@@ -177,12 +217,21 @@ export class PoTrackingController {
           vendorName: o.vendor?.name ?? null,
           // What the PO's payments say, shown when nothing was typed here.
           paymentsTotal,
+          // The PO's grand total (lines + VAT), in its currency — the remaining amount is worked out from it.
+          // Total of the PO's proforma invoices (each with its own VAT %, 13 when unset, like the PI PDF).
+          piTotal: o.proformaInvoices.some((pi) => pi.items.length)
+            ? Math.round(o.proformaInvoices.reduce((sum, pi) => sum + purchaseOrderGrandTotal({ taxPercent: pi.taxPercent ?? 13, items: pi.items }), 0) * 100) / 100
+            : null,
+          poTotal: o.items.length ? Math.round(purchaseOrderGrandTotal(o) * 100) / 100 : null,
           lastPaymentDate: day(lastPaid),
           goodsReceiptBy: o.goodsReceipts[0]?.receivedBy?.fullName ?? null,
           tracking,
           effectiveCurrency,
           amountInNpr: toNpr(tracking.amountProcessed ?? paymentsTotal, effectiveCurrency, sellRates),
           canEdit: o.myAccess === "edit",
+          // Deleted from Track PO (the PO itself stays) — listed only under the "Deleted rows" filter.
+          removed: o.tracking?.removedAt != null,
+          scope: scopeOf(tracking.scope, effectiveCurrency),
         };
       });
       const entryRows = (await withMyAccess("purchaseOrder", entries, req)).map((e) => {
@@ -200,18 +249,22 @@ export class PoTrackingController {
           projectName: e.projectName,
           vendorName: e.vendorName,
           paymentsTotal: null,
+          poTotal: null,
+          piTotal: null,
           lastPaymentDate: null,
           goodsReceiptBy: null,
           tracking,
           effectiveCurrency,
           amountInNpr: toNpr(tracking.amountProcessed, effectiveCurrency, sellRates),
           canEdit: e.myAccess === "edit",
+          removed: false,
+          scope: scopeOf(tracking.scope, effectiveCurrency),
         };
       });
       const rows = [...poRows, ...entryRows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       // Every currency NRB publishes today (plus NPR) — feeds the Currency dropdown on the page's form.
       const currencies = [{ code: "NPR", name: "Nepalese Rupee" }, ...nrbCurrencies.filter((c) => c.code !== "NPR").map(({ code, name }) => ({ code, name }))];
-      return res.status(200).json({ rows, currencies });
+      return res.status(200).json({ rows, currencies, canDelete });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });
@@ -283,14 +336,42 @@ export class PoTrackingController {
     }
   };
 
-  /** DELETE /workspace/po-tracking/:entryId — remove a manual entry. */
+  /** DELETE /workspace/po-tracking/:entryId — delete a manual entry. Super admins, and whoever they gave delete access to. */
   static removeEntry = async (req: AuthRequest, res: Response) => {
     try {
       const entry = (await canViewPurchaseOrders(req)) ? await findEntry(req) : null;
       if (!entry) return res.status(404).json({ message: "Entry not found" });
-      if ((await accessLevelFor("purchaseOrder", entry, req)) !== "edit") return res.status(403).json({ message: "You have view-only access to this entry." });
+      if (!(await canDeleteRecords("poTracking", req))) return res.status(403).json({ message: "You don't have permission to delete rows on Track PO." });
       await prisma.purchaseOrderTracking.delete({ where: { id: entry.id } });
       return res.status(200).json({ message: "Entry deleted" });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /**
+   * DELETE /purchase-orders/:id/tracking — deletes a purchase order's row from Track PO. The PO and the dates typed
+   * here are kept, so POST .../restore brings the row back as it was. Same delete access as manual entries.
+   */
+  static removePoRow = (req: AuthRequest, res: Response) => PoTrackingController.setRemoved(req, res, true);
+
+  /** POST /purchase-orders/:id/tracking/restore */
+  static restorePoRow = (req: AuthRequest, res: Response) => PoTrackingController.setRemoved(req, res, false);
+
+  private static setRemoved = async (req: AuthRequest, res: Response, removed: boolean) => {
+    try {
+      const id = parseInt(req.params.id as string);
+      const po = Number.isInteger(id) ? await prisma.purchaseOrder.findFirst({ where: { id, organizationId: req.organization!.id }, select: { id: true } }) : null;
+      if (!po || !(await canViewPurchaseOrders(req))) return res.status(404).json({ message: "Purchase order not found" });
+      if (!(await canDeleteRecords("poTracking", req))) return res.status(403).json({ message: "You don't have permission to delete rows on Track PO." });
+      const removedAt = removed ? new Date() : null;
+      await prisma.purchaseOrderTracking.upsert({
+        where: { purchaseOrderId: po.id },
+        create: { purchaseOrderId: po.id, organizationId: req.organization!.id, removedAt, createdById: req.user!.id, updatedById: req.user!.id },
+        update: { removedAt, updatedById: req.user!.id },
+      });
+      return res.status(200).json({ message: removed ? "Row deleted" : "Row restored" });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });

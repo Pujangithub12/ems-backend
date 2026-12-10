@@ -17,10 +17,10 @@ import { roleHasPermission } from "./permissionService";
  * created the record implies it.
  */
 export type AccessLevel = "view" | "edit";
-export type AccessKind = "purchaseOrder" | "proformaInvoice" | "quotation" | "requisition";
+export type AccessKind = "purchaseOrder" | "proformaInvoice" | "quotation" | "requisition" | "poTracking";
 
 /** Pages whose grants only control deleting: who may edit a quotation / requisition doesn't depend on grants. */
-export const DELETE_ONLY_KINDS: AccessKind[] = ["quotation", "requisition"];
+export const DELETE_ONLY_KINDS: AccessKind[] = ["quotation", "requisition", "poTracking"];
 type OwnedRecord = { id: number; createdById: number | null };
 
 /** Roles whose edit access is governed by page grants. Finance and super admin always edit; other roles only read. */
@@ -44,6 +44,7 @@ export const PAGE_OF: Record<AccessKind, string> = {
   proformaInvoice: "proforma_invoices",
   quotation: "quotations",
   requisition: "requisitions",
+  poTracking: "po_tracking",
 };
 
 /** The caller's page-wide access: "edit" for super admins and finance, "edit" for admins with an edit grant, otherwise "view". */

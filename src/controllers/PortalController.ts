@@ -16,7 +16,7 @@ const CLOSED_PO_STATUSES = ["completed", "cancelled"];
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00.000Z`).getTime());
 
 /** Same arithmetic as the PO form / PDF: VAT is the PO's tax % charged on its taxable lines only. */
-function purchaseOrderGrandTotal(po: { taxPercent: unknown; items: { quantity: number; unitPrice: unknown; taxable: boolean }[] }): number {
+export function purchaseOrderGrandTotal(po: { taxPercent: unknown; items: { quantity: number; unitPrice: unknown; taxable: boolean }[] }): number {
   let subTotal = 0;
   let taxable = 0;
   for (const item of po.items) {

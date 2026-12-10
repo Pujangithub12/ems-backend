@@ -572,6 +572,8 @@ router.get("/procurement-access/quotations", authMiddleware, ProcurementAccessCo
 router.put("/procurement-access/quotations", authMiddleware, ProcurementAccessController.save("quotation"));
 router.get("/procurement-access/requisitions", authMiddleware, ProcurementAccessController.get("requisition"));
 router.put("/procurement-access/requisitions", authMiddleware, ProcurementAccessController.save("requisition"));
+router.get("/procurement-access/po-tracking", authMiddleware, ProcurementAccessController.get("poTracking"));
+router.put("/procurement-access/po-tracking", authMiddleware, ProcurementAccessController.save("poTracking"));
 router.get("/purchase-orders/:id/detail", authMiddleware, cacheResponse("procurement", 30), PurchaseOrderController.getPurchaseOrderDetail);
 router.put(
   "/purchase-orders/:id",
@@ -655,6 +657,8 @@ router.delete("/workspace/finance/manual-records/:id/lines/:lineId", authMiddlew
 // Track PO — one row per purchase order (payment -> vendor -> transit -> customs -> received).
 router.get("/workspace/po-tracking", authMiddleware, cacheResponse("procurement", 30), PoTrackingController.list);
 router.put("/purchase-orders/:id/tracking", authMiddleware, PoTrackingController.save);
+router.delete("/purchase-orders/:id/tracking", authMiddleware, PoTrackingController.removePoRow);
+router.post("/purchase-orders/:id/tracking/restore", authMiddleware, PoTrackingController.restorePoRow);
 router.post("/workspace/po-tracking", authMiddleware, PoTrackingController.create);
 router.put("/workspace/po-tracking/:entryId", authMiddleware, PoTrackingController.updateEntry);
 router.delete("/workspace/po-tracking/:entryId", authMiddleware, PoTrackingController.removeEntry);
