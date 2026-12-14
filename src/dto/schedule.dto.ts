@@ -17,6 +17,10 @@ export interface ScheduleTaskInput {
   progress: number | null;
   /** "to_do" | "in_progress" | "on_hold" | "completed". */
   status: string;
+  /** Baseline (saved plan) dates, YYYY-MM-DD; null when no baseline was saved. */
+  baselineStart: string | null;
+  baselineEnd: string | null;
+  notes: string | null;
 }
 
 const VALID_STATUSES = new Set(["to_do", "in_progress", "on_hold", "completed"]);
@@ -126,7 +130,34 @@ export function validateScheduleTasks(input: unknown): ScheduleTaskInput[] {
     if (status === "to_do") progress = 0;
     else if (status === "completed") progress = 100;
 
-    return { id: finalId, taskName, duration, startDate, parentId, predecessorId, progress, status };
+    const optionalDate = (value: unknown, label: string): string | null => {
+      if (value === undefined || value === null || value === "") return null;
+      const s = String(value).trim();
+      if (!DATE_RE.test(s) || Number.isNaN(new Date(s).getTime())) {
+        throw new ValidationError(`Task "${finalId}" has an invalid ${label} (expected YYYY-MM-DD).`);
+      }
+      return s;
+    };
+    const baselineStart = optionalDate(raw.baselineStart, "Baseline Start");
+    const baselineEnd = optionalDate(raw.baselineEnd, "Baseline Finish");
+    const notes =
+      raw.notes !== undefined && raw.notes !== null && String(raw.notes).trim() !== ""
+        ? String(raw.notes).slice(0, 5000)
+        : null;
+
+    return {
+      id: finalId,
+      taskName,
+      duration,
+      startDate,
+      parentId,
+      predecessorId,
+      progress,
+      status,
+      baselineStart,
+      baselineEnd,
+      notes,
+    };
   });
 
   // Cross-row referential checks.

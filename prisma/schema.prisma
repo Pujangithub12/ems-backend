@@ -1961,6 +1961,10 @@ model ScheduleTask {
   updatedAt     DateTime           @default(now()) @db.Timestamp(6)
   progress      Float?
   status        String             @default("to_do") @db.VarChar
+  /// Saved plan to compare against (Gantt "Save baseline").
+  baselineStart DateTime?          @db.Date
+  baselineEnd   DateTime?          @db.Date
+  notes         String?
   project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FK_4a5d5f0b5eb1490a8e704b07035")
   outgoingLinks ScheduleTaskLink[] @relation("ScheduleTaskLinkPredecessor")
   incomingLinks ScheduleTaskLink[] @relation("ScheduleTaskLinkSuccessor")

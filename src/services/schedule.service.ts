@@ -11,6 +11,9 @@ export interface ScheduleTaskDto {
   predecessorId: string | null;
   progress: number | null;
   status: string;
+  baselineStart: string | null;
+  baselineEnd: string | null;
+  notes: string | null;
 }
 
 /** Wire shape for a single dependency link — predecessor/successor are the client-visible task ids (ScheduleTaskDto.id, i.e. Task.id serialized as a string), not raw DB internals. */
@@ -54,6 +57,9 @@ function toDto(row: ScheduleTask): ScheduleTaskDto {
     predecessorId: null,
     progress: row.progress ?? null,
     status: row.status,
+    baselineStart: formatDate(row.baselineStart),
+    baselineEnd: formatDate(row.baselineEnd),
+    notes: row.notes ?? null,
   };
 }
 
@@ -120,6 +126,9 @@ export class ScheduleService {
             orderIndex: index,
             progress: task.progress ?? 0,
             status: task.status,
+            baselineStart: task.baselineStart ? new Date(task.baselineStart) : null,
+            baselineEnd: task.baselineEnd ? new Date(task.baselineEnd) : null,
+            notes: task.notes,
           })),
         });
       }
