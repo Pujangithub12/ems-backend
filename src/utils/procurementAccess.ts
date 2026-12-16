@@ -77,6 +77,22 @@ export async function canDeleteRecords(kind: AccessKind, req: AuthRequest): Prom
   return grant?.canDelete === true;
 }
 
+/** Pages where a super admin decides who may CREATE records (everyone else creates by role). */
+export const CREATE_GRANT_KINDS: AccessKind[] = ["purchaseOrder"];
+
+/** Whether the caller may create the page's records: super admins, plus admins / finance given create access to
+ * that page. Pages outside CREATE_GRANT_KINDS aren't governed by this. */
+export async function canCreateRecords(kind: AccessKind, req: AuthRequest): Promise<boolean> {
+  const { id: userId, role } = req.user!;
+  if (role === UserRole.SUPER_ADMIN) return true;
+  if (!DELETE_GRANTABLE_ROLES.includes(role)) return false;
+  const grant = await prisma.procurementPageAccess.findUnique({
+    where: { organizationId_page_userId: { organizationId: req.organization!.id, page: PAGE_OF[kind], userId } },
+    select: { canCreate: true },
+  });
+  return grant?.canCreate === true;
+}
+
 /** Only a super admin may change who has access to a page. */
 export function canManagePageAccess(req: AuthRequest): boolean {
   return req.user!.role === UserRole.SUPER_ADMIN;

@@ -3,7 +3,7 @@ import { prisma } from "../config/prisma";
 import { AuthRequest } from "../middlewares/auth";
 import { UserRole } from "../types/enums";
 import { roleHasPermission } from "../utils/permissionService";
-import { accessLevelFor, canDeleteRecords, canViewPurchaseOrders, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
+import { accessLevelFor, canCreateRecords, canDeleteRecords, canViewPurchaseOrders, visibleToWhere, withMyAccess } from "../utils/procurementAccess";
 import {
   CreatePurchaseOrderDto,
   UpdatePurchaseOrderDto,
@@ -230,6 +230,9 @@ export class PurchaseOrderController {
     }
 
     try {
+      if (!(await canCreateRecords("purchaseOrder", req))) {
+        return res.status(403).json({ message: "You don't have permission to create purchase orders." });
+      }
       const organizationId = req.organization!.id;
       let project: { id: number } | null = null;
       if (projectIdRaw) {
@@ -611,6 +614,18 @@ export class PurchaseOrderController {
       const purchaseOrder = await PurchaseOrderController.loadPurchaseOrderDetail(loaded.po.id);
 
       return res.status(200).json({ message: "Item updated", purchaseOrder });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /** GET /workspace/purchase-orders/permissions — what the caller may do on the Purchase Orders page as a whole
+   * (per-record edit access comes with each row as `myAccess`). */
+  static getPurchaseOrderPermissions = async (req: AuthRequest, res: Response) => {
+    try {
+      const [canCreate, canDelete] = await Promise.all([canCreateRecords("purchaseOrder", req), canDeleteRecords("purchaseOrder", req)]);
+      return res.status(200).json({ canCreate, canDelete });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ message: "Internal server error" });

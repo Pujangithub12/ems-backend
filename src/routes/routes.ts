@@ -548,6 +548,7 @@ router.put(
 // every other view endpoint here.
 
 // Purchase Orders + Cost Sheet
+router.get("/workspace/purchase-orders/permissions", authMiddleware, PurchaseOrderController.getPurchaseOrderPermissions);
 router.get("/workspace/purchase-orders", authMiddleware, cacheResponse("procurement", 30), PurchaseOrderController.getOrganizationPurchaseOrders);
 router.get("/projects/:projectId/purchase-orders", authMiddleware, cacheResponse("procurement", 30), PurchaseOrderController.getPurchaseOrders);
 router.post(
