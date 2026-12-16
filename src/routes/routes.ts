@@ -48,7 +48,7 @@ import { ScheduleController } from "../controllers/ScheduleController";
 import { ScheduleService } from "../services/schedule.service";
 import { PermissionController } from "../controllers/PermissionController";
 import { CatalogItemController } from "../controllers/CatalogItemController";
-import { authMiddleware, roleMiddleware, permissionMiddleware, anyPermissionMiddleware } from "../middlewares/auth";
+import { authMiddleware, roleMiddleware, permissionMiddleware, anyPermissionMiddleware, procurementWriteMiddleware } from "../middlewares/auth";
 import { loginLimiter, authActionLimiter } from "../middlewares/rateLimit";
 import { requireCsrfHeader } from "../middlewares/csrfHeader";
 import {
@@ -674,32 +674,32 @@ router.get("/workspace/proforma-invoices", authMiddleware, cacheResponse("procur
 router.post(
   "/purchase-orders/:id/proforma-invoices",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ProformaInvoiceController.addProformaInvoice,
 );
 router.post(
   "/workspace/proforma-invoices",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ProformaInvoiceController.addStandaloneProformaInvoice,
 );
 router.put(
   "/proforma-invoices/:id",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ProformaInvoiceController.updateProformaInvoice,
 );
 router.delete("/proforma-invoices/:id", authMiddleware, ProformaInvoiceController.deleteProformaInvoice);
 router.put(
   "/proforma-invoices/:id/status",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ProformaInvoiceController.changeStatus,
 );
 router.post(
   "/proforma-invoices/:itemId/attachment",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   requireCsrfHeader,
   ...uploadProformaInvoiceFile,
   ProformaInvoiceController.addAttachment,
@@ -712,13 +712,13 @@ router.get("/workspace/quotations", authMiddleware, cacheResponse("procurement",
 router.post(
   "/workspace/quotations",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   QuotationController.addQuotation,
 );
 router.put(
   "/quotations/:id",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   QuotationController.updateQuotation,
 );
 router.delete("/quotations/:id", authMiddleware, QuotationController.deleteQuotation);
@@ -729,49 +729,49 @@ router.get("/quotations/:id/pdf-data", authMiddleware, QuotationController.getPd
 router.post(
   "/purchase-orders/:id/shipment",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.addShipment,
 );
 router.put(
   "/shipments/:id",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.updateShipment,
 );
 router.post(
   "/shipments/:id/insurance",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.addInsurance,
 );
 router.put(
   "/insurance/:id",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.updateInsurance,
 );
 router.put(
   "/shipments/:id/letter-of-credit",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.saveLetterOfCredit,
 );
 router.post(
   "/shipments/:id/customs",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.addCustoms,
 );
 router.put(
   "/customs/:id",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.updateCustoms,
 );
 router.post(
   "/customs/:itemId/documents",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   requireCsrfHeader,
   ...uploadCustomsFile,
   ShipmentController.addCustomsDocument,
@@ -779,7 +779,7 @@ router.post(
 router.delete(
   "/customs/:itemId/documents/:documentId",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   ShipmentController.deleteCustomsDocument,
 );
 
@@ -794,19 +794,19 @@ router.get(
 router.post(
   "/purchase-orders/:id/goods-receipts",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   GoodsReceiptController.addGoodsReceipt,
 );
 router.put(
   "/goods-receipts/:id/status",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   GoodsReceiptController.updateStatus,
 );
 router.post(
   "/goods-receipts/:itemId/photos",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   requireCsrfHeader,
   ...uploadGoodsReceiptFile,
   GoodsReceiptController.addPhoto,
@@ -814,7 +814,7 @@ router.post(
 router.delete(
   "/goods-receipts/:itemId/photos/:photoId",
   authMiddleware,
-  permissionMiddleware("projects.procurement"),
+  procurementWriteMiddleware(["projects.procurement"]),
   GoodsReceiptController.deletePhoto,
 );
 router.get("/goods-receipts/:id/pdf", authMiddleware, GoodsReceiptController.downloadPdf);
@@ -982,13 +982,13 @@ router.get(
 router.post(
   "/workspace/vendors",
   authMiddleware,
-  permissionMiddleware("projects.inventory"),
+  procurementWriteMiddleware(["projects.inventory"]),
   InventoryController.createVendor,
 );
 router.put(
   "/workspace/vendors/:vendorId",
   authMiddleware,
-  permissionMiddleware("projects.inventory"),
+  procurementWriteMiddleware(["projects.inventory"]),
   InventoryController.updateVendor,
 );
 router.delete(
@@ -1004,13 +1004,13 @@ router.get("/workspace/items", authMiddleware, cacheResponse("catalogItems", 300
 router.post(
   "/workspace/items",
   authMiddleware,
-  anyPermissionMiddleware(["projects.inventory", "projects.procurement"]),
+  procurementWriteMiddleware(["projects.inventory", "projects.procurement"]),
   CatalogItemController.createItem,
 );
 router.put(
   "/workspace/items/:itemId",
   authMiddleware,
-  anyPermissionMiddleware(["projects.inventory", "projects.procurement"]),
+  procurementWriteMiddleware(["projects.inventory", "projects.procurement"]),
   CatalogItemController.updateItem,
 );
 router.delete(

@@ -241,6 +241,25 @@ export const permissionMiddleware = (key: PermissionKey) => {
 };
 
 /**
+ * For write routes of the Procurement pages: finance (whose job these pages are) and super admins always pass;
+ * other roles need ANY of the given permission keys from the Roles & Permissions matrix. Deleting is not routed
+ * through this — each page has its own delete grant (see utils/procurementAccess.ts).
+ */
+export const procurementWriteMiddleware = (keys: PermissionKey[]) => {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ message: "Not authenticated" });
+    }
+    const role = req.user.role;
+    if (role === UserRole.FINANCE || role === UserRole.SUPER_ADMIN) return next();
+    for (const key of keys) {
+      if (await roleHasPermission(role, key)) return next();
+    }
+    return res.status(403).json({ message: "Forbidden: Access denied" });
+  };
+};
+
+/**
  * Same as permissionMiddleware, but passes if the role holds ANY of the given
  * keys — for routes shared across features gated by different permissions
  * (e.g. the item catalog, writable from both the Inventory and Procurement
