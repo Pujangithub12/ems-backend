@@ -29,7 +29,9 @@ export class OrganizationController {
 
       return res
         .status(200)
-        .json({ organizations: user.memberships.map((m) => m.organization) });
+        // myRole: the caller's role in each organization — the EMS Workspace (portal) uses it to work out where the
+        // caller has procurement access, so it can combine those organizations' procurement records.
+        .json({ organizations: user.memberships.map((m) => ({ ...m.organization, myRole: m.role })) });
     } catch (error) {
       console.error("Error fetching organizations:", error);
       return res.status(500).json({ message: "Failed to fetch organizations" });
