@@ -72,7 +72,7 @@ async function resolveItemInputs(rawItems: ProformaInvoiceItemInput[] | undefine
       if (!catalogItem) throw new Error("Selected item not found");
     }
     const itemName = catalogItem ? catalogItem.name : typeof raw.itemName === "string" ? raw.itemName.trim() : "";
-    if (!itemName) throw new Error("Item name is required for every line item");
+    // Item name is optional on PIs — a line can be saved with just a price/quantity and named later.
 
     resolved.push({
       itemName,
@@ -278,9 +278,6 @@ export class ProformaInvoiceController {
       if (vendorId) {
         linkedVendor = await prisma.vendor.findFirst({ where: { id: vendorId, organizationId: req.organization!.id } });
         if (!linkedVendor) return res.status(404).json({ message: "Selected vendor not found" });
-      }
-      if (!customerName?.trim()) {
-        return res.status(400).json({ message: "Enter the customer name" });
       }
 
       let resolvedItems;
