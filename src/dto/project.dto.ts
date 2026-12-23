@@ -12,6 +12,14 @@ export interface CreateProjectDto {
   sellingPrice?: number;
 }
 
+/** Body shape for POST /projects/:id/duplicate. Everything defaults to true / "<name> (copy)". */
+export interface DuplicateProjectDto {
+  name?: string;
+  includeTeam?: boolean;
+  includeTasks?: boolean;
+  includeSchedule?: boolean;
+}
+
 /** Body shape for PUT /projects/:id. */
 export interface UpdateProjectDto {
   name?: string;

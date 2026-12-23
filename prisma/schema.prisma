@@ -66,8 +66,6 @@ model User {
   purchaseOrderTrackingCreated      PurchaseOrderTracking[]      @relation("PurchaseOrderTrackingCreatedBy")
   projectAssignments                ProjectAssignee[]
   projectFilesUploaded              ProjectFile[]
-  siteActivityReportsCreated        SiteActivityReport[]         @relation("SiteActivityReportCreatedBy")
-  siteActivityReportsUpdated        SiteActivityReport[]         @relation("SiteActivityReportUpdatedBy")
   siteVisitRequests                 SiteVisitRequest[]
   stockTransfersRequested           StockTransfer[]
   subTaskComments                   SubTaskComment[]
@@ -76,6 +74,7 @@ model User {
   taskComments                      TaskComment[]
   memberships                       OrganizationMembership[]
   notifications                     Notification[]
+  mcpAccessKeys                     McpAccessKey[]
 
   @@map("user")
 }
@@ -134,8 +133,6 @@ model Organization {
   materialCustomTables    MaterialCustomTable[]
   materialFields          MaterialField[]
   purchaseBills           PurchaseBill[]
-  siteActivityReports     SiteActivityReport[]
-  siteActivityWorkTypes   SiteActivityWorkType[]
   shipmentTrackingRecords ShipmentTrackingRecord[]
   procurementPageAccess   ProcurementPageAccess[]
   attendance              Attendance[]
@@ -799,211 +796,6 @@ model PurchaseBill {
 
   @@index([organizationId, projectId, date])
   @@map("purchase_bill")
-}
-
-/// One project's daily site report ("Site Activities" page/sidebar link) —
-/// one per (project, reportDate). Distinct from PlantReportTable's generic
-/// spreadsheet tabs: this is a fixed-shape daily log (work activities,
-/// equipment, manpower, photos) matching the paper DPR form, not a
-/// user-defined table.
-model SiteActivityReport {
-  id             Int      @id @default(autoincrement())
-  organizationId Int
-  projectId      Int
-  reportDate     DateTime @db.Date
-  location       String?  @db.VarChar
-  /// Free-text Bikram Sambat date note (e.g. "2083 Bhadra 13") shown alongside reportDate on the Site Diary page — not computed/validated, just a manual annotation.
-  reportDateBs   String?  @db.VarChar
-  /// Free-text name shown on the Site Diary page's "Prepared by" field — distinct from createdBy (the app user who saved the entry).
-  preparedBy     String?  @db.VarChar
-  /// Freeform notes shown in the Site Diary's "Remarks / issues / concerns" footer panel.
-  remarks        String?
-  /// Name entered in the Site Diary's "Signature (site in-charge)" field — a typed name, not an image.
-  signedBy       String?  @db.VarChar
-  /// "draft" | "submitted"
-  status         String   @default("submitted") @db.VarChar
-  createdById    Int?
-  /// Whoever last saved this report (create or edit) — createdById stays fixed to the original
-  /// author, this is what "last edited by" on the Site Diary page reads from.
-  updatedById    Int?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy    User?                     @relation("SiteActivityReportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy    User?                     @relation("SiteActivityReportUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  activities   SiteActivityItem[]
-  equipment    SiteActivityEquipment[]
-  manpower     SiteActivityManpower[]
-  photos       SiteActivityPhoto[]
-  weather      SiteActivityWeather[]
-  materials    SiteActivityMaterial[]
-  safety       SiteActivitySafety[]
-  instructions SiteActivityInstruction[]
-
-  @@unique([projectId, reportDate])
-  @@map("site_activity_report")
-}
-
-/// One "Work Activities Progress" row on a SiteActivityReport.
-model SiteActivityItem {
-  id          Int     @id @default(autoincrement())
-  reportId    Int
-  sortOrder   Int     @default(0)
-  description String  @db.VarChar
-  chainage    String? @db.VarChar
-  todayQty    Float?
-  unit        String? @db.VarChar
-  /// "ongoing" | "completed"
-  status      String  @default("ongoing") @db.VarChar
-  remarks     String? @db.VarChar
-
-  report SiteActivityReport  @relation(fields: [reportId], references: [id], onDelete: Cascade)
-  photos SiteActivityPhoto[]
-
-  @@map("site_activity_item")
-}
-
-/// One "Equipment & Machinery Log" row on a SiteActivityReport.
-model SiteActivityEquipment {
-  id            Int     @id @default(autoincrement())
-  reportId      Int
-  sortOrder     Int     @default(0)
-  equipmentName String  @db.VarChar
-  quantity      Int     @default(1)
-  workingHours  Float?
-  /// "working" | "idle" | "breakdown"
-  condition     String  @default("working") @db.VarChar
-  remarks       String? @db.VarChar
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@map("site_activity_equipment")
-}
-
-/// One "Manpower Breakdown" row on a SiteActivityReport — a free-text role
-/// label (e.g. "Site Engineer") rather than an enum, so an org can use
-/// whatever role names their site actually has.
-model SiteActivityManpower {
-  id        Int     @id @default(autoincrement())
-  reportId  Int
-  sortOrder Int     @default(0)
-  role      String  @db.VarChar
-  headcount Int     @default(0)
-  /// Free-text names, filled in only for specific posts (e.g. named engineers) — most rows leave this blank and just report a headcount.
-  names     String? @db.VarChar
-  remarks   String? @db.VarChar
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@map("site_activity_manpower")
-}
-
-/// One "Site Photographs" entry — optionally tied to a specific work
-/// activity row (itemId), otherwise just attached to the report generally.
-model SiteActivityPhoto {
-  id         Int      @id @default(autoincrement())
-  reportId   Int
-  itemId     Int?
-  filePath   String   @db.VarChar
-  fileName   String   @db.VarChar
-  caption    String?  @db.VarChar
-  uploadedAt DateTime @default(now())
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-  item   SiteActivityItem?  @relation(fields: [itemId], references: [id], onDelete: SetNull)
-
-  @@map("site_activity_photo")
-}
-
-/// One "Weather Status" row on a SiteActivityReport — exactly one per slot
-/// ("morning" | "afternoon" | "evening"), matching the paper DPR form's
-/// fixed 3-row weather block.
-model SiteActivityWeather {
-  id        Int     @id @default(autoincrement())
-  reportId  Int
-  /// "morning" | "afternoon" | "evening"
-  slot      String  @db.VarChar
-  condition String? @db.VarChar
-  tempC     Float?
-  /// "no_rainfall" | "light" | "moderate" | "heavy"
-  rainfall  String? @db.VarChar
-  remarks   String? @db.VarChar
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@unique([reportId, slot])
-  @@map("site_activity_weather")
-}
-
-/// One "Materials" row on a SiteActivityReport — separate quantity/unit
-/// pairs for "Received at site" vs "Used at site" (e.g. 1000 CFT received,
-/// 0 CFT used yet), rather than a single quantity with two booleans.
-model SiteActivityMaterial {
-  id               Int     @id @default(autoincrement())
-  reportId         Int
-  sortOrder        Int     @default(0)
-  materialType     String  @db.VarChar
-  receivedQuantity Float?
-  receivedUnit     String? @db.VarChar
-  usedQuantity     Float?
-  usedUnit         String? @db.VarChar
-  remarks          String? @db.VarChar
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@map("site_activity_material")
-}
-
-/// One "Safety" row (observation or incident) on a SiteActivityReport.
-model SiteActivitySafety {
-  id          Int     @id @default(autoincrement())
-  reportId    Int
-  sortOrder   Int     @default(0)
-  /// "observation" | "incident"
-  type        String  @db.VarChar
-  description String? @db.VarChar
-  actionTaken String? @db.VarChar
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@map("site_activity_safety")
-}
-
-/// One "Instructions" row on a SiteActivityReport.
-model SiteActivityInstruction {
-  id          Int     @id @default(autoincrement())
-  reportId    Int
-  sortOrder   Int     @default(0)
-  description String? @db.VarChar
-  byWhom      String? @db.VarChar
-  toWhom      String? @db.VarChar
-  time        String? @db.VarChar
-  signatureOf String? @db.VarChar
-
-  report SiteActivityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@map("site_activity_instruction")
-}
-
-/// Org-wide reusable predefined-options vocabulary for the Site Diary's
-/// Work Activities / Equipment / Materials tables — `kind` distinguishes
-/// which dropdown an option belongs to ("activity" | "equipment" |
-/// "material"). Not a rigid enum: SiteActivityController.save() auto-adds
-/// any new value typed in, so each list grows organically instead of
-/// needing separate admin CRUD.
-model SiteActivityWorkType {
-  id             Int      @id @default(autoincrement())
-  organizationId Int
-  kind           String   @default("activity") @db.VarChar
-  name           String   @db.VarChar
-  createdAt      DateTime @default(now())
-
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  @@unique([organizationId, kind, name])
-  @@map("site_activity_work_type")
 }
 
 model ProcurementAttachment {
@@ -1866,7 +1658,6 @@ model Project {
   purchaseBills        PurchaseBill[]
   procurementItems     ProcurementItem[]
   purchaseOrders       PurchaseOrder[]
-  siteActivityReports  SiteActivityReport[]
   organization         Organization?         @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FK_c224ab17df530651e53a398ed92")
   assignees            ProjectAssignee[]
   files                ProjectFile[]
@@ -2331,4 +2122,25 @@ model AttendanceEditor {
   @@unique([organizationId, userId])
   @@index([userId])
   @@map("attendance_editor")
+}
+
+/// Personal access key for the Claude connector (the /mcp endpoint, see src/mcp/). Only a SHA-256
+/// hash of the key is stored — the key itself is shown once when created. Requests made with a key
+/// act as its user, with that user's own organizations, roles and access grants. Revoking sets
+/// revokedAt; revoked keys stay listed so the user can see what was used and when.
+model McpAccessKey {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  name       String    @db.VarChar
+  keyHash    String    @unique @db.VarChar
+  /// First characters of the key (e.g. "ems_mcp_ab12"), to tell keys apart in Settings.
+  keyPrefix  String    @db.VarChar
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId])
+  @@map("mcp_access_key")
 }

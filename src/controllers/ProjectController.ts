@@ -8,6 +8,7 @@ import {
   AddProjectHeadingDto,
   AddProjectTaskDto,
   UpdateProjectTaskDto,
+  DuplicateProjectDto,
 } from "../dto/project.dto";
 import { parsePageParams } from "../utils/pagination";
 
@@ -566,6 +567,169 @@ export class ProjectController {
       return res.status(200).json({ message: "Project deleted successfully" });
     } catch (error) {
       console.error(error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  };
+
+  /**
+   * POST /projects/:id/duplicate — copies a project into a new one in the same organization, as a fresh start:
+   * the project's details (status back to pending) and, if asked, its team, its tasks (headings, subtasks,
+   * task assignees and dependency links; all reset to not started) and its Schedule (Gantt rows and links;
+   * progress and baseline cleared). Documents, comments, attachments and the project's procurement, inventory,
+   * finance and report records belong to the original's real work and are not copied.
+   */
+  static duplicateProject = async (req: AuthRequest, res: Response) => {
+    const { name, includeTeam = true, includeTasks = true, includeSchedule = true }: DuplicateProjectDto = req.body ?? {};
+    try {
+      const user = req.user!;
+      if (user.role !== "admin" && user.role !== "super_admin") {
+        return res.status(403).json({ message: "Not authorized to create projects" });
+      }
+      const organizationId = req.organization!.id;
+      const source = await prisma.project.findFirst({
+        where: { id: parseInt(req.params.id as string), organizationId },
+        include: { assignees: true },
+      });
+      if (!source) return res.status(404).json({ message: "Project not found" });
+
+      const newName = (typeof name === "string" && name.trim()) || `${source.name} (copy)`;
+
+      const created = await prisma.$transaction(
+        async (tx) => {
+          const project = await tx.project.create({
+            data: {
+              name: newName,
+              description: source.description,
+              status: ProjectStatus.PENDING,
+              priority: source.priority,
+              organizationId,
+              dueDate: source.dueDate,
+              contractDate: source.contractDate,
+              kickoffDate: source.kickoffDate,
+              estimatedTotalCost: source.estimatedTotalCost,
+              sellingPrice: source.sellingPrice,
+              ...(includeTeam ? { assignees: { create: source.assignees.map((a) => ({ userId: a.userId })) } } : {}),
+            },
+          });
+
+          if (includeTasks) {
+            // Headings: create all, then restore the parent/child nesting with the new ids.
+            const headings = await tx.projectHeading.findMany({ where: { projectId: source.id }, orderBy: { id: "asc" } });
+            const headingId = new Map<number, number>();
+            for (const h of headings) {
+              const copy = await tx.projectHeading.create({ data: { name: h.name, projectId: project.id, organizationId } });
+              headingId.set(h.id, copy.id);
+            }
+            for (const h of headings) {
+              if (h.parentHeadingId != null && headingId.has(h.parentHeadingId)) {
+                await tx.projectHeading.update({ where: { id: headingId.get(h.id)! }, data: { parentHeadingId: headingId.get(h.parentHeadingId)! } });
+              }
+            }
+
+            const tasks = await tx.task.findMany({
+              where: {
+                OR: [{ projectId: source.id }, ...(headings.length ? [{ projectHeadingId: { in: headings.map((h) => h.id) } }] : [])],
+              },
+              include: { assignedUsers: true },
+              orderBy: { id: "asc" },
+            });
+            const taskId = new Map<number, number>();
+            for (const t of tasks) {
+              const copy = await tx.task.create({
+                data: {
+                  title: t.title,
+                  description: t.description,
+                  dueDate: t.dueDate,
+                  priority: t.priority,
+                  status: TaskStatus.PENDING,
+                  progress: 0,
+                  projectId: project.id,
+                  projectName: newName,
+                  ...(t.projectHeadingId != null && headingId.has(t.projectHeadingId) ? { projectHeadingId: headingId.get(t.projectHeadingId)! } : {}),
+                  createdById: user.id,
+                  organizationId,
+                  startDate: t.startDate,
+                  duration: t.duration,
+                  orderIndex: t.orderIndex,
+                  assignedUsers: { create: t.assignedUsers.map((a) => ({ userId: a.userId })) },
+                },
+              });
+              taskId.set(t.id, copy.id);
+            }
+            for (const t of tasks) {
+              if (t.parentTaskId != null && taskId.has(t.parentTaskId)) {
+                await tx.task.update({ where: { id: taskId.get(t.id)! }, data: { parentTaskId: taskId.get(t.parentTaskId)! } });
+              }
+            }
+
+            const links = await tx.taskLink.findMany({ where: { projectId: source.id } });
+            const linkRows = links
+              .filter((l) => taskId.has(l.predecessorTaskId) && taskId.has(l.successorTaskId))
+              .map((l) => ({
+                projectId: project.id,
+                predecessorTaskId: taskId.get(l.predecessorTaskId)!,
+                successorTaskId: taskId.get(l.successorTaskId)!,
+                type: l.type,
+                lagDays: l.lagDays,
+              }));
+            if (linkRows.length) await tx.taskLink.createMany({ data: linkRows });
+
+            // Subtasks (a tree under each task): same two-step create, then re-parent.
+            const subTasks = taskId.size
+              ? await tx.subTask.findMany({ where: { taskId: { in: [...taskId.keys()] } }, orderBy: { id: "asc" } })
+              : [];
+            const subTaskId = new Map<number, number>();
+            for (const st of subTasks) {
+              const copy = await tx.subTask.create({
+                data: { title: st.title, taskId: taskId.get(st.taskId!)!, progress: 0, estimatedDays: st.estimatedDays },
+              });
+              subTaskId.set(st.id, copy.id);
+            }
+            for (const st of subTasks) {
+              if (st.parentId != null && subTaskId.has(st.parentId)) {
+                await tx.subTask.update({ where: { id: subTaskId.get(st.id)! }, data: { parentId: subTaskId.get(st.parentId)! } });
+              }
+            }
+          }
+
+          if (includeSchedule) {
+            // Schedule rows keep their own string ids (unique within a project), so parent/predecessor references
+            // carry over as-is; only the database ids used by the dependency links need mapping.
+            const rows = await tx.scheduleTask.findMany({ where: { projectId: source.id }, orderBy: { id: "asc" } });
+            const rowId = new Map<number, number>();
+            for (const r of rows) {
+              const copy = await tx.scheduleTask.create({
+                data: {
+                  projectId: project.id,
+                  taskId: r.taskId,
+                  taskName: r.taskName,
+                  duration: r.duration,
+                  startDate: r.startDate,
+                  parentId: r.parentId,
+                  predecessorId: r.predecessorId,
+                  orderIndex: r.orderIndex,
+                  progress: 0,
+                  status: TaskStatus.PENDING,
+                  notes: r.notes,
+                },
+              });
+              rowId.set(r.id, copy.id);
+            }
+            const links = await tx.scheduleTaskLink.findMany({ where: { projectId: source.id } });
+            const linkRows = links
+              .filter((l) => rowId.has(l.predecessorId) && rowId.has(l.successorId))
+              .map((l) => ({ projectId: project.id, predecessorId: rowId.get(l.predecessorId)!, successorId: rowId.get(l.successorId)!, type: l.type, lagDays: l.lagDays }));
+            if (linkRows.length) await tx.scheduleTaskLink.createMany({ data: linkRows });
+          }
+
+          return project;
+        },
+        { timeout: 120_000, maxWait: 10_000 },
+      );
+
+      return res.status(201).json({ message: "Project duplicated", project: created });
+    } catch (error) {
+      console.error("Duplicate project error:", error);
       return res.status(500).json({ message: "Internal server error" });
     }
   };

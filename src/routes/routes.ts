@@ -11,7 +11,6 @@ import { MaterialFieldController } from "../controllers/MaterialFieldController"
 import { redis, isRedisReady } from "../config/redis";
 import { cacheResponse } from "../middlewares/responseCache";
 import { PurchaseBillController } from "../controllers/PurchaseBillController";
-import { SiteActivityController } from "../controllers/SiteActivityController";
 import { NotificationController } from "../controllers/NotificationController";
 import { ProjectController } from "../controllers/ProjectController";
 import { ProjectFileController } from "../controllers/ProjectFileController";
@@ -38,6 +37,7 @@ import { PortalController } from "../controllers/PortalController";
 import { SubTaskController } from "../controllers/SubTaskController";
 import { TaskCommentController } from "../controllers/TaskCommentController";
 import { LeaveRequestController } from "../controllers/LeaveRequestController";
+import { McpKeyController } from "../controllers/McpKeyController";
 import { AttendanceController } from "../controllers/AttendanceController";
 import { requireAttendanceEdit, requireAttendanceManage, requireAttendanceView } from "../utils/attendanceAccess";
 import { SiteVisitRequestController } from "../controllers/SiteVisitRequestController";
@@ -62,7 +62,6 @@ import {
   uploadProformaInvoiceFile,
   uploadCustomsFile,
   uploadGoodsReceiptFile,
-  uploadSiteActivityPhoto,
 } from "../middlewares/upload";
 import { UserRole } from "../types/enums";
 
@@ -375,24 +374,6 @@ router.put("/purchase-bills/:id", authMiddleware, PurchaseBillController.update)
 router.post("/purchase-bills/bulk-delete", authMiddleware, roleMiddleware([UserRole.ADMIN, UserRole.SUPER_ADMIN]), PurchaseBillController.bulkRemove);
 router.delete("/purchase-bills/:id", authMiddleware, roleMiddleware([UserRole.ADMIN, UserRole.SUPER_ADMIN]), PurchaseBillController.remove);
 
-// Site Activities page — one fixed-shape daily report per (project, date):
-// work activities, equipment, manpower, photos. Any org member can read and
-// save (data entry, same level as filling in a paper DPR); only admins can
-// delete a whole report.
-router.get("/site-activity-options", authMiddleware, SiteActivityController.listOptions);
-router.post("/site-activity-options", authMiddleware, SiteActivityController.createOption);
-router.get("/site-activity-reports", authMiddleware, SiteActivityController.getByDate);
-router.get("/site-activity-reports/range", authMiddleware, SiteActivityController.getRange);
-router.post("/site-activity-reports", authMiddleware, SiteActivityController.save);
-router.delete(
-  "/site-activity-reports/:id",
-  authMiddleware,
-  roleMiddleware([UserRole.ADMIN, UserRole.SUPER_ADMIN]),
-  SiteActivityController.remove,
-);
-router.post("/site-activity-reports/:reportId/photos", authMiddleware, ...uploadSiteActivityPhoto, SiteActivityController.uploadPhoto);
-router.delete("/site-activity-photos/:id", authMiddleware, SiteActivityController.removePhoto);
-
 // Notification routes — every authenticated user reads/manages only their own.
 router.get("/notifications", authMiddleware, NotificationController.list);
 router.get(
@@ -417,6 +398,12 @@ router.post(
   authMiddleware,
   permissionMiddleware("projects.manage"),
   ProjectController.createProject,
+);
+router.post(
+  "/projects/:id/duplicate",
+  authMiddleware,
+  permissionMiddleware("projects.manage"),
+  ProjectController.duplicateProject,
 );
 router.get("/projects", authMiddleware, cacheResponse("projects", 60), ProjectController.getAllProjects);
 router.get("/projects/:id", authMiddleware, ProjectController.getProjectById);
@@ -1041,6 +1028,11 @@ router.post(
   ...uploadOrganizationFile,
   OrganizationFileController.addOrganizationFile,
 );
+
+// Claude connector access keys (Settings → Claude connector) — the signed-in user's own keys only.
+router.get("/mcp-keys", authMiddleware, McpKeyController.list);
+router.post("/mcp-keys", authMiddleware, requireCsrfHeader, McpKeyController.create);
+router.delete("/mcp-keys/:id", authMiddleware, requireCsrfHeader, McpKeyController.revoke);
 
 // Personal task routes
 router.post("/mytasks", authMiddleware, MyTaskController.createMyTask);

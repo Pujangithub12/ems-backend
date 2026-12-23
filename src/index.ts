@@ -19,6 +19,7 @@ import { authMiddleware } from "./middlewares/auth";
 import { verifyUploadAccess } from "./middlewares/uploadAccess";
 import { downloadFileFromStorage } from "./config/supabaseStorage";
 import { initSocket } from "./realtime/socket";
+import mcpRouter from "./mcp/router";
 
 dotenv.config();
 
@@ -78,11 +79,14 @@ app.use(
 app.use(cookieParser());
 app.use(express.json());
 
-// Log all incoming requests for debugging
+// Log all incoming requests for debugging (a Claude connector key in the URL is masked).
 app.use((req, res, next) => {
-  console.log(`[REQUEST] ${req.method} ${req.url}`);
+  console.log(`[REQUEST] ${req.method} ${req.url.replace(/ems_mcp_[A-Za-z0-9_-]+/g, "ems_mcp_***")}`);
   next();
 });
+
+// Claude connector (remote MCP server) — separate from /api; see src/mcp/router.ts.
+app.use("/mcp", mcpRouter);
 
 // Serves task attachments, purchase request/order files, proforma invoices,
 // customs docs, goods receipts, and inventory attachments — gated behind auth

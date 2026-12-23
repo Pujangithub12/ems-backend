@@ -35,7 +35,11 @@ export const authMiddleware = async (
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: number; v?: number };
+    const decoded = jwt.verify(token, JWT_SECRET) as { id: number; v?: number; mcp?: boolean };
+    // Short-lived tokens the server mints for itself when the Claude connector reads data on the
+    // user's behalf (see src/mcp/emsApi.ts). They pass the same checks below; they just don't
+    // move the user's "last active organization" or set browser cookies.
+    const isConnectorCall = decoded.mcp === true;
     req.user = {
       id: decoded.id,
       role: "",
@@ -186,6 +190,8 @@ export const authMiddleware = async (
     // (see AuthController.login) can restore it even after this cookie has
     // expired — only written when it actually changes, so a normal request
     // within an already-resolved organization costs no extra write.
+    if (isConnectorCall) return next();
+
     if (user.lastOrganizationId !== resolvedOrganization.id) {
       prisma.user
         .update({
