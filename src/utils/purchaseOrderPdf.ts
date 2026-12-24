@@ -62,6 +62,8 @@ export interface PurchaseOrderPdfData {
   customerPhone?: string | null;
   /** Currency label for the "Amount in Words" line (e.g. "Indian Rupees", "US Dollar") — falls back to "NPR" when unset. */
   currency?: string | null;
+  /** Edited "Amount in Words" text from the PO form — when empty, it's generated from the grand total. */
+  amountInWords?: string | null;
   /** "local" | "international" — when international, the VENDOR box's PAN/VAT field is labeled "GSTIN NO." instead, matching the Overview tab's field-label toggle. */
   purchaseType?: string | null;
   organizationName?: string | null;
@@ -619,7 +621,8 @@ export function buildPurchaseOrderPdf(po: PurchaseOrderPdfData): PDFKit.PDFDocum
   // grand total block takes the width its label and a large, one-line figure ("Rupees 9,107,972.00")
   // need: at least the Unit Price + Amount columns, growing leftwards into the words cell (which
   // always keeps at least 40% of its width). The figure only shrinks if it still doesn't fit. ----
-  const amountWordsText = `Amount in Words: ${amountToWords(grandTotal, po.currency?.trim() || "NPR")}.`;
+  const amountWordsBody = po.amountInWords?.trim() || `${amountToWords(grandTotal, po.currency?.trim() || "NPR")}.`;
+  const amountWordsText = `Amount in Words: ${amountWordsBody}`;
   const grandLabelSize = 9.5;
   const grandTotalText = `${po.currency?.trim() || "NPR"} ${fmtAmount(grandTotal)}`;
   doc.font(FONT_BODY_BOLD).fontSize(grandLabelSize);

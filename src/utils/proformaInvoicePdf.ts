@@ -26,6 +26,8 @@ export interface ProformaInvoicePdfData {
   currency?: string | null;
   paymentTerms?: string | null;
   notes?: string | null;
+  /** Edited "Amount in words" text from the PI form — when empty, it's generated from the grand total. */
+  amountInWords?: string | null;
 
   // CUSTOMER box — the party being invoiced, entered per invoice.
   customerName?: string | null;
@@ -378,7 +380,8 @@ export function buildProformaInvoicePdf(pi: ProformaInvoicePdfData): PDFKit.PDFD
   y += totalRowH + 8;
 
   // ---- Amount in Words ----
-  const amountWordsText = `Amount in words: ${amountToWords(grandTotal, pi.currency?.trim() || "Rupees")}.`;
+  const amountWordsBody = pi.amountInWords?.trim() || `${amountToWords(grandTotal, pi.currency?.trim() || "Rupees")}.`;
+  const amountWordsText = `Amount in words: ${amountWordsBody}`;
   const wordsH = Math.max(22, doc.font(FONT_BODY_BOLD_ITALIC).fontSize(8.5).heightOfString(amountWordsText, { width: CONTENT_WIDTH - 16 }) + 12);
   ensureSpace(wordsH);
   doc.rect(MARGIN_LEFT, y, CONTENT_WIDTH, wordsH).fill(BADGE_NAVY);

@@ -119,6 +119,8 @@ export interface UpdatePurchaseOrderDto {
    * Organization.contact (shown in the letterhead line) when unset. */
   customerPhone?: string | null;
   currency?: string;
+  /** "Amount in Words" text for the PDF — null/empty = generate it from the grand total. */
+  amountInWords?: string | null;
   purchaseType?: PurchaseType;
   status?: PurchaseOrderStatus;
   items?: UpdatePurchaseOrderItemDto[];

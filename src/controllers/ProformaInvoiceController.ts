@@ -163,6 +163,7 @@ export class ProformaInvoiceController {
       placeOfDischarge,
       modeOfShipment,
       notes,
+      amountInWords,
       items,
     }: AddProformaInvoiceDto = req.body;
 
@@ -218,6 +219,7 @@ export class ProformaInvoiceController {
           ...(placeOfDischarge ? { placeOfDischarge } : {}),
           ...(modeOfShipment ? { modeOfShipment } : {}),
           ...(notes ? { notes } : {}),
+          ...(amountInWords?.trim() ? { amountInWords: amountInWords.trim() } : {}),
           items: { create: resolvedItems },
         },
       });
@@ -270,6 +272,7 @@ export class ProformaInvoiceController {
       placeOfDischarge,
       modeOfShipment,
       notes,
+      amountInWords,
       items,
     }: AddProformaInvoiceDto = req.body;
 
@@ -323,6 +326,7 @@ export class ProformaInvoiceController {
           ...(placeOfDischarge ? { placeOfDischarge } : {}),
           ...(modeOfShipment ? { modeOfShipment } : {}),
           ...(notes ? { notes } : {}),
+          ...(amountInWords?.trim() ? { amountInWords: amountInWords.trim() } : {}),
           items: { create: resolvedItems },
         },
       });
@@ -374,6 +378,7 @@ export class ProformaInvoiceController {
       placeOfDischarge,
       modeOfShipment,
       notes,
+      amountInWords,
       items,
     }: UpdateProformaInvoiceDto = req.body;
 
@@ -424,6 +429,7 @@ export class ProformaInvoiceController {
       if (placeOfDischarge !== undefined) data.placeOfDischarge = placeOfDischarge;
       if (modeOfShipment !== undefined) data.modeOfShipment = modeOfShipment;
       if (notes !== undefined) data.notes = notes;
+      if (amountInWords !== undefined) data.amountInWords = amountInWords?.trim() || null;
 
       if (items !== undefined) {
         let resolvedItems;
@@ -562,6 +568,7 @@ export class ProformaInvoiceController {
       currency: proformaInvoice.currency,
       paymentTerms: proformaInvoice.paymentTerms,
       notes: proformaInvoice.notes,
+      amountInWords: proformaInvoice.amountInWords,
       customerName: proformaInvoice.customerName,
       customerContactPerson: proformaInvoice.customerContactPerson,
       customerAddress: proformaInvoice.customerAddress,

@@ -350,6 +350,7 @@ export class PurchaseOrderController {
       customerEmail,
       customerPhone,
       currency,
+      amountInWords,
       purchaseType,
       status,
       items,
@@ -419,6 +420,7 @@ export class PurchaseOrderController {
       if (customerEmail !== undefined) data.customerEmail = customerEmail;
       if (customerPhone !== undefined) data.customerPhone = customerPhone;
       if (currency !== undefined) data.currency = currency.trim().toUpperCase();
+      if (amountInWords !== undefined) data.amountInWords = amountInWords?.trim() || null;
       if (purchaseType !== undefined) data.purchaseType = purchaseType;
       if (status !== undefined) data.status = status;
       if (itemColumns !== undefined) {
@@ -839,6 +841,7 @@ export class PurchaseOrderController {
       customerPhone: purchaseOrder.customerPhone,
       purchaseType: purchaseOrder.purchaseType,
       currency: purchaseOrder.currency,
+      amountInWords: purchaseOrder.amountInWords,
       organizationName: purchaseOrder.organization?.name ?? null,
       organizationAddress: purchaseOrder.organization?.address ?? null,
       organizationContact: purchaseOrder.organization?.contact ?? null,

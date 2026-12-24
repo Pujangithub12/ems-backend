@@ -44,6 +44,8 @@ export interface AddProformaInvoiceDto {
   placeOfDischarge?: string;
   modeOfShipment?: string;
   notes?: string;
+  /** "Amount in words" text for the PDF — empty = generate it from the grand total. */
+  amountInWords?: string;
   items?: ProformaInvoiceItemInput[];
 }
 
@@ -80,5 +82,6 @@ export interface UpdateProformaInvoiceDto {
   placeOfDischarge?: string | null;
   modeOfShipment?: string | null;
   notes?: string | null;
+  amountInWords?: string | null;
   items?: ProformaInvoiceItemInput[];
 }
